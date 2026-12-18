@@ -9,7 +9,7 @@ pub fn iterator(self: *const Ast, gpa: Allocator) Allocator.Error!Iterator {
     return try .init(gpa, &.{ self.eof, self.root }, self.nodes.items);
 }
 
-pub fn init(
+pub fn parse(
     arena: std.mem.Allocator,
     content: []const u8,
     tokens: []const Token,
@@ -593,7 +593,7 @@ test {
         \\  },
         \\}
     );
-    var scanner: Scanner = try .init(arena, &reader);
+    var scanner: Scanner = try .scan(arena, &reader);
     defer scanner.deinit(arena);
 
     const ast: Ast = try .parse(

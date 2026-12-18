@@ -27,7 +27,7 @@ fn scanFile(init: Init) !void {
     var freader = file.readerStreaming(io, &buffer);
     const reader = &freader.interface;
 
-    const scanner: Scanner = try .init(arena, reader);
+    const scanner: Scanner = try .scan(arena, reader);
 
     for (scanner.tokens.items) |token| {
         std.debug.print("{} \"{s}\"\n", .{ token, token.lexeme(scanner.content.items) });
@@ -84,11 +84,11 @@ fn parse(init: Init) !void {
         \\}
     );
     const scan_start = Clock.boot.now(init.io);
-    const scanner: Scanner = try .init(arena, &reader);
+    const scanner: Scanner = try .scan(arena, &reader);
     const scan_end = Clock.boot.now(init.io);
 
     const parse_start = Clock.boot.now(init.io);
-    const ast: Ast = try .init(arena, scanner.content.items, scanner.tokens.items);
+    const ast: Ast = try .parse(arena, scanner.content.items, scanner.tokens.items);
     const parse_end = Clock.boot.now(init.io);
     std.debug.print("root: {}\n", .{ast.root});
 
@@ -137,14 +137,14 @@ fn machine(init: Init) !void {
         // \\  },
         \\}
     );
-    const scanner: Scanner = try .init(arena, &reader);
+    const scanner: Scanner = try .scan(arena, &reader);
 
     const content = scanner.content.items;
     const tokens = scanner.tokens.items;
 
-    const ast: Ast = try .init(arena, content, tokens);
+    const ast: Ast = try .parse(arena, content, tokens);
 
-    const nodes = ast.nodes.items;
+    const nodes: []const Ast.Node = ast.nodes.items;
 
     const sm: Machine = try .init(arena, .{
         .content = content,

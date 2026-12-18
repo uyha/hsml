@@ -27,14 +27,12 @@ pub fn build(b: *std.Build) void {
         .root_module = main_mod,
     });
     const main_run = b.addRunArtifact(main_exe);
+    main_run.addPassthruArgs();
+
     const main_step = b.step("main", "Run main");
     main_step.dependOn(&main_run.step);
 
     b.installArtifact(main_exe);
-
-    if (b.args) |args| {
-        main_run.addArgs(args);
-    }
 
     const example_mod = b.createModule(.{
         .root_source_file = b.path("examples/simple.zig"),
