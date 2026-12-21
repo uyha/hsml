@@ -28,6 +28,8 @@ pub fn parse(
 }
 
 pub const Node = union(enum) {
+    pub const Tag = @typeInfo(Node).@"union".tag_type.?;
+
     state: State,
 
     bare: Bare,
@@ -425,19 +427,19 @@ pub const Iterator = struct {
     pub fn next(self: *Iterator, gpa: Allocator) Allocator.Error!?Node {
         const node = self.nodes[self.stack.pop() orelse return null];
 
-        switch (node) {
+        // Do not remove the braces while iterating, they mark the beginning (not so
+        // important) and the end (very important) of a many item structure.
+        node: switch (node) {
             .bare => |payload| {
                 try self.stack.append(gpa, payload.string);
                 try self.stack.append(gpa, payload.name);
             },
             .map => |payload| {
                 switch (payload) {
-                    .bare => |bare| {
-                        try self.stack.append(gpa, bare);
-                    },
+                    .bare => |bare| continue :node self.nodes[bare],
                     .lang => |lang| {
                         try self.stack.append(gpa, lang.close);
-                        try self.appendItems(gpa, lang.items.items, lang.seps.items);
+                        try self.appendItems(gpa, lang.items.items);
                         try self.stack.append(gpa, lang.open);
                         try self.stack.append(gpa, lang.name);
                     },
@@ -448,12 +450,11 @@ pub const Iterator = struct {
                     .bare => |bare| try self.stack.append(gpa, bare),
                     .import => |import| {
                         try self.stack.append(gpa, import.string);
-                        try self.stack.append(gpa, import.from);
                         try self.stack.append(gpa, import.name);
                     },
                     .full => |full| {
                         try self.stack.append(gpa, full.close);
-                        try self.appendItems(gpa, full.items.items, full.seps.items);
+                        try self.appendItems(gpa, full.items.items);
                         try self.stack.append(gpa, full.open);
                         try self.stack.append(gpa, full.name);
                     },
@@ -475,19 +476,18 @@ pub const Iterator = struct {
                 }
             },
             .transition_from => |payload| {
-                try self.stack.append(gpa, payload.close);
                 try self.stack.append(gpa, payload.event);
-                try self.stack.append(gpa, payload.comma);
                 try self.stack.append(gpa, payload.state);
-                try self.stack.append(gpa, payload.open);
             },
             .transition_to => |payload| {
                 try self.stack.append(gpa, payload.name);
-                try self.stack.append(gpa, payload.goto);
             },
             .string => |payload| {
-                try self.stack.append(gpa, payload.close);
                 try self.stack.append(gpa, payload.content);
+            },
+            .states, .events => |payload| {
+                try self.stack.append(gpa, payload.close);
+                try self.appendItems(gpa, payload.items.items);
                 try self.stack.append(gpa, payload.open);
             },
             inline else => |payload, tag| {
@@ -495,7 +495,7 @@ pub const Iterator = struct {
                     Token, Token.Type => {},
                     Many => {
                         try self.stack.append(gpa, payload.close);
-                        try self.appendItems(gpa, payload.items.items, payload.seps.items);
+                        try self.appendItems(gpa, payload.items.items);
                         try self.stack.append(gpa, payload.open);
                         try self.stack.append(gpa, payload.name);
                     },
@@ -510,22 +510,10 @@ pub const Iterator = struct {
         return node;
     }
 
-    fn appendItems(
-        self: *Iterator,
-        gpa: Allocator,
-        items: []const usize,
-        seps: []const usize,
-    ) Allocator.Error!void {
-        assert(items.len == seps.len or items.len == seps.len + 1);
-
-        if (items.len == seps.len + 1) {
-            try self.stack.append(gpa, items[items.len - 1]);
-        }
-
-        var bound = seps.len;
+    fn appendItems(self: *Iterator, gpa: Allocator, items: []const usize) Allocator.Error!void {
+        var bound = items.len;
         while (bound > 0) : (bound -= 1) {
             const i = bound - 1;
-            try self.stack.append(gpa, seps[i]);
             try self.stack.append(gpa, items[i]);
         }
     }

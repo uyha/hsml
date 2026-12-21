@@ -126,14 +126,24 @@ fn machine(init: Init) !void {
     const arena = init.arena.allocator();
     var reader: std.Io.Reader = .fixed(
         \\simple {
-        \\  events {red [[Red]], yellow [[Yellow]], green [[Green]], speed {
-        \\      zig [[Speed]], cpp [[Speed]]
-        \\    }
+        \\  events {
+        \\    speed { zig [[Speed]], cpp [[Speed]] }
+        \\    red [[Red]],
+        \\    yellow [[Yellow]],
+        \\    green [[Green]],
         \\  },
-        // \\  states {
-        // \\    running from [[running.hsml]],
-        // \\    pausing,
-        // \\    accelerating,
+        \\  states {
+        \\    running from [[running.hsml]],
+        \\    pausing,
+        \\    accelerating,
+        \\    stopping {
+        \\      events { police [[Police]] },
+        \\      states { chilling, resting from [[resting.hsml]] }
+        \\    },
+        \\  },
+        // \\  transitions {
+        // \\    *(pausing, green) -> accelerating,
+        // \\     (accelerating, speed) -> running
         // \\  },
         \\}
     );
@@ -155,12 +165,28 @@ fn machine(init: Init) !void {
         .nodes = nodes,
     });
 
-    for (sm.states.items) |state| {
-        switch (state.definition) {
-            .bare => std.debug.print("{s} bare\n", .{state.name}),
-            .import => |value| std.debug.print("{s} import from {s}\n", .{ state.name, value }),
-            else => {},
-        }
+    const root = sm.states.items[0];
+    switch (root.definition) {
+        .bare, .import => std.debug.print("{f}\n", .{root.formatter(sm.states.items, 0)}),
+        .full => |full| {
+            std.debug.print("state={s}\n", .{root.name});
+
+            std.debug.print("states:\n", .{});
+            for (full.states.items) |sub| {
+                const current = sm.states.items[sub];
+                std.debug.print("  {f}\n", .{current.formatter(sm.states.items, 1)});
+            }
+
+            std.debug.print("events:\n", .{});
+            for (full.events.items) |event| {
+                std.debug.print("  {f}\n", .{event});
+            }
+
+            std.debug.print("transitions:\n", .{});
+            for (full.transitions.items) |tran| {
+                std.debug.print("  {}\n", .{tran});
+            }
+        },
     }
 }
 

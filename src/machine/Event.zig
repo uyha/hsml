@@ -22,5 +22,21 @@ pub fn lang(name: []const u8, map: Lang) Event {
     };
 }
 
+pub fn format(self: *const Event, writer: *std.Io.Writer) std.Io.Writer.Error!void {
+    try writer.print("{s}:", .{self.name});
+    switch (self.definition) {
+        .bare => |value| try writer.print(" {s}", .{value}),
+        .lang => |value| {
+            var iter = value.iterator();
+            while (iter.next()) |item| {
+                try writer.print("\n    {s}: {s}", .{
+                    item.key_ptr.*,
+                    item.value_ptr.*,
+                });
+            }
+        },
+    }
+}
+
 const std = @import("std");
 pub const Lang = std.StringHashMapUnmanaged([]const u8);

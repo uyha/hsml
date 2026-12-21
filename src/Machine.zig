@@ -54,176 +54,163 @@ const Walker = struct {
         self.iter.deinit(gpa);
     }
 
+    // TODO: Finish walk
     fn walk(self: *Walker, gpa: Allocator) Error!void {
-        const root = try self.iter.next(gpa) orelse return error.MissingRootState;
-
-        if (root != .state) {
-            return error.MissingRootState;
-        }
-
-        const name = try self.getIdentifier(gpa);
-        const state = try self.states.addOne(gpa);
-
-        switch (root.state) {
-            .bare => state.* = .bare(name),
-            .import => {
-                try self.discard(gpa, .from);
-                state.* = .import(name, try self.getString(gpa));
-            },
-            .full => {
-                state.* = .full(name);
-                try self.discard(gpa, .brace_open);
-
-                while (self.iter.peek()) |node| switch (node) {
-                    .brace_close => {
-                        try self.discard(gpa, .brace_close);
-                        break;
-                    },
-                    .events => {
-                        state.definition.full.events = try self.getEvents(gpa);
-                    },
-                    else => {
-                        _ = try self.iter.next(gpa);
-                    },
-                };
-
-                for (state.definition.full.events.items) |event| {
-                    switch (event.definition) {
-                        .bare => |value| std.debug.print("{s} {s}\n", .{ event.name, value }),
-                        .lang => |value| {
-                            var iter = value.iterator();
-                            while (iter.next()) |entry| {
-                                std.debug.print(
-                                    "{s}: {s} {s}\n",
-                                    .{ event.name, entry.key_ptr.*, entry.value_ptr.* },
-                                );
-                            }
-                        },
-                    }
-                }
-            },
-        }
+        _ = self.takeState(gpa) catch |e| return switch (e) {
+            error.MissingNode => error.MissingRootState,
+            else => e,
+        };
     }
 
-    fn discard(
+    fn discardSlice(
         self: *Walker,
         gpa: Allocator,
-        expected: @typeInfo(Ast.Node).@"union".tag_type.?,
+        expected: []const Ast.Node.Tag,
     ) Error!void {
+        for (expected) |node| {
+            try self.discard(gpa, node);
+        }
+    }
+    fn discard(self: *Walker, gpa: Allocator, expected: Ast.Node.Tag) Error!void {
         const node = try self.iter.next(gpa) orelse return error.MissingNode;
         if (node != expected) {
-            std.debug.print("{}\n", .{node});
+            std.debug.print("expected: {}, actual: {}\n", .{ expected, node });
             return error.MismatchNode;
         }
     }
 
-    fn getToken(
+    fn take(
         self: *Walker,
         gpa: Allocator,
-        comptime expected: @typeInfo(Ast.Node).@"union".tag_type.?,
-    ) Error!Token {
+        comptime expected: Ast.Node.Tag,
+    ) Error!@FieldType(Ast.Node, @tagName(expected)) {
         const node = try self.iter.next(gpa) orelse return error.MissingNode;
-
-        if (node != expected) {
-            std.debug.print("{}\n", .{node});
-            return error.MismatchNode;
-        }
+        if (node != expected) return error.MismatchNode;
 
         return @field(node, @tagName(expected));
     }
-    fn getIdentifier(self: *Walker, gpa: Allocator) Error![]const u8 {
-        const content = try self.getToken(gpa, .identifier);
+
+    fn takeIdentifier(self: *Walker, gpa: Allocator) Error![]const u8 {
+        const content = try self.take(gpa, .identifier);
         return content.lexeme(self.content);
     }
-    fn getMap(self: *Walker, gpa: Allocator) Error!Ast.Map {
+
+    fn takeState(self: *Walker, gpa: Allocator) Error!usize {
         const node = try self.iter.next(gpa) orelse return error.MissingNode;
+        if (node != .state) return error.MismatchNode;
 
-        if (node != .map) {
-            std.debug.print("{}\n", .{node});
-            return error.MissingNode;
-        }
-
-        return node.map;
+        return switch (node.state) {
+            .bare => try self.takeStateBare(gpa),
+            .import => try self.takeStateImport(gpa),
+            .full => try self.takeStateFull(gpa),
+        };
     }
-    fn getBare(self: *Walker, gpa: Allocator) Error!Ast.Bare {
-        const node = try self.iter.next(gpa) orelse return error.MissingNode;
-
-        if (node != .bare) {
-            std.debug.print("{}\n", .{node});
-            return error.MissingNode;
-        }
-
-        return node.bare;
+    fn takeStateBare(self: *Walker, gpa: Allocator) Error!usize {
+        return try self.addState(gpa, .bare(try self.takeIdentifier(gpa)));
     }
-    fn getEvents(self: *Walker, gpa: Allocator) Error!std.ArrayList(Event) {
-        try self.discard(gpa, .events);
-        try self.discard(gpa, .identifier);
+    fn takeStateImport(self: *Walker, gpa: Allocator) Error!usize {
+        return try self.addState(gpa, .import(
+            try self.takeIdentifier(gpa),
+            try self.takeString(gpa),
+        ));
+    }
+    fn takeStateFull(self: *Walker, gpa: Allocator) Error!usize {
+        const index = try self.addState(gpa, .full(try self.takeIdentifier(gpa)));
+
         try self.discard(gpa, .brace_open);
+        while (try self.iter.next(gpa)) |node| switch (node) {
+            .events => self.states.items[index].definition.full.events = try self.takeEvents(gpa),
 
-        var result: std.ArrayList(Event) = .empty;
-
-        while (self.iter.peek()) |node| switch (node) {
-            .map => {
-                try result.append(gpa, try self.getEvent(gpa));
+            .states => {
+                // Getting the result and assigning it needs to be done separately since
+                // `.takeStates` can relocate `.states` which makes the assignment assigns
+                // to a stale value
+                const states = try self.takeStates(gpa);
+                self.states.items[index].definition.full.states = states;
             },
-            .comma => try self.discard(gpa, .comma),
-            .brace_close => {
-                try self.discard(gpa, .brace_close);
-                break;
-            },
-            else => |value| {
-                std.debug.print("{}\n", .{value});
-                unreachable;
-            },
+            .brace_close => break,
+            else => unreachable,
         };
 
-        return result;
+        return index;
     }
-    fn getEvent(self: *Walker, gpa: Allocator) Error!Event {
-        const map = try self.getMap(gpa);
-        switch (map) {
-            .bare => {
-                try self.discard(gpa, .bare);
-                return .bare(try self.getIdentifier(gpa), try self.getString(gpa));
-            },
-            .lang => {
-                return .lang(try self.getIdentifier(gpa), try self.getLang(gpa));
-            },
-        }
-    }
-    fn getString(self: *Walker, gpa: Allocator) Error![]const u8 {
-        try self.discard(gpa, .string);
-        try self.discard(gpa, .string_open);
 
-        const content = try self.getToken(gpa, .string_content);
-        try self.discard(gpa, .string_close);
-
-        return content.lexeme(self.content);
+    fn addState(self: *Walker, gpa: Allocator, state: State) Allocator.Error!usize {
+        try self.states.append(gpa, state);
+        return self.states.items.len - 1;
     }
-    fn getLang(self: *Walker, gpa: Allocator) Error!Event.Lang {
+
+    fn takeStates(self: *Walker, gpa: Allocator) Error!std.ArrayList(usize) {
+        var result: std.ArrayList(usize) = .empty;
+
         try self.discard(gpa, .brace_open);
-
-        var result: Event.Lang = .empty;
-
         while (self.iter.peek()) |node| {
             switch (node) {
-                .bare => {
-                    try self.discard(gpa, .bare);
-                    try result.put(gpa, try self.getIdentifier(gpa), try self.getString(gpa));
-                },
-                .comma => try self.discard(gpa, .comma),
+                .state => try result.append(gpa, try self.takeState(gpa)),
                 .brace_close => {
                     try self.discard(gpa, .brace_close);
                     break;
                 },
-                else => |value| {
-                    std.debug.print("{}\n", .{value});
+                else => {
+                    std.debug.print("{}\n", .{node});
                     unreachable;
                 },
             }
         }
 
         return result;
+    }
+
+    fn takeEvents(self: *Walker, gpa: Allocator) Error!std.ArrayList(Event) {
+        var result: std.ArrayList(Event) = .empty;
+
+        try self.discard(gpa, .brace_open);
+        while (try self.iter.next(gpa)) |node| switch (node) {
+            .map => |map| try result.append(gpa, try self.takeEvent(gpa, map)),
+            .brace_close => break,
+            else => unreachable,
+        };
+
+        return result;
+    }
+    fn takeEvent(self: *Walker, gpa: Allocator, map: Ast.Map) Error!Event {
+        return switch (map) {
+            .bare => .bare(
+                try self.takeIdentifier(gpa),
+                try self.takeString(gpa),
+            ),
+            .lang => .lang(
+                try self.takeIdentifier(gpa),
+                try self.takeLang(gpa),
+            ),
+        };
+    }
+    fn takeString(self: *Walker, gpa: Allocator) Error![]const u8 {
+        try self.discard(gpa, .string);
+        const content = try self.take(gpa, .string_content);
+
+        return content.lexeme(self.content);
+    }
+
+    fn takeLang(self: *Walker, gpa: Allocator) Error!Event.Lang {
+        var result: Event.Lang = .empty;
+
+        try self.discard(gpa, .brace_open);
+        while (try self.iter.next(gpa)) |node| switch (node) {
+            .bare => try result.put(
+                gpa,
+                try self.takeIdentifier(gpa),
+                try self.takeString(gpa),
+            ),
+            .brace_close => break,
+            else => unreachable,
+        };
+
+        return result;
+    }
+
+    fn printCurrent(self: *const Walker) void {
+        std.debug.print("{any}\n", .{self.iter.peek()});
     }
 };
 
