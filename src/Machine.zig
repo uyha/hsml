@@ -11,7 +11,7 @@ pub const Parsed = struct {
     nodes: []const Ast.Node,
 };
 
-pub const Error = Allocator.Error || error{ MissingRootState, MissingNode, MismatchNode };
+pub const Error = Allocator.Error || error{ MissingRootState, MissingNode };
 
 pub fn init(arena: Allocator, parsed: Parsed) Error!Machine {
     var states: std.ArrayList(State) = .empty;
@@ -71,12 +71,8 @@ const Walker = struct {
             try self.discard(gpa, node);
         }
     }
-    fn discard(self: *Walker, gpa: Allocator, expected: Ast.Node.Tag) Error!void {
-        const node = try self.iter.next(gpa) orelse return error.MissingNode;
-        if (node != expected) {
-            std.debug.print("expected: {}, actual: {}\n", .{ expected, node });
-            return error.MismatchNode;
-        }
+    fn discard(self: *Walker, gpa: Allocator, comptime expected: Ast.Node.Tag) Error!void {
+        _ = try self.take(gpa, expected);
     }
 
     fn take(
@@ -84,10 +80,11 @@ const Walker = struct {
         gpa: Allocator,
         comptime expected: Ast.Node.Tag,
     ) Error!@FieldType(Ast.Node, @tagName(expected)) {
-        const node = try self.iter.next(gpa) orelse return error.MissingNode;
-        if (node != expected) return error.MismatchNode;
+        const item = try self.iter.next(gpa) orelse return error.MissingNode;
+        if (item == .end) unexpectedEnd();
+        if (item.node != expected) unexpected(item.node);
 
-        return @field(node, @tagName(expected));
+        return @field(item.node, @tagName(expected));
     }
 
     fn takeIdentifier(self: *Walker, gpa: Allocator) Error![]const u8 {
@@ -96,13 +93,15 @@ const Walker = struct {
     }
 
     fn takeState(self: *Walker, gpa: Allocator) Error!usize {
-        const node = try self.iter.next(gpa) orelse return error.MissingNode;
-        if (node != .state) return error.MismatchNode;
+        const item = try self.iter.next(gpa) orelse return error.MissingNode;
 
-        return switch (node.state) {
-            .bare => try self.takeStateBare(gpa),
-            .import => try self.takeStateImport(gpa),
-            .full => try self.takeStateFull(gpa),
+        return switch (item) {
+            .node => |node| switch (node.state) {
+                .bare => try self.takeStateBare(gpa),
+                .import => try self.takeStateImport(gpa),
+                .full => try self.takeStateFull(gpa),
+            },
+            .end => unexpectedEnd(),
         };
     }
     fn takeStateBare(self: *Walker, gpa: Allocator) Error!usize {
@@ -117,19 +116,25 @@ const Walker = struct {
     fn takeStateFull(self: *Walker, gpa: Allocator) Error!usize {
         const index = try self.addState(gpa, .full(try self.takeIdentifier(gpa)));
 
-        try self.discard(gpa, .brace_open);
-        while (try self.iter.next(gpa)) |node| switch (node) {
-            .events => self.states.items[index].definition.full.events = try self.takeEvents(gpa),
-
-            .states => {
-                // Getting the result and assigning it needs to be done separately since
-                // `.takeStates` can relocate `.states` which makes the assignment assigns
-                // to a stale value
-                const states = try self.takeStates(gpa);
-                self.states.items[index].definition.full.states = states;
+        while (try self.iter.next(gpa)) |item| switch (item) {
+            .node => |node| switch (node) {
+                .events => {
+                    self.states.items[index].definition.full.events = try self.takeEvents(gpa);
+                },
+                .states => {
+                    // Getting the result and assigning it needs to be done separately since
+                    // `.takeStates` can relocate `.states` which makes the assignment assigns
+                    // to a stale value
+                    const states = try self.takeStates(gpa);
+                    self.states.items[index].definition.full.states = states;
+                },
+                .transitions => {
+                    self.states.items[index].definition.full.transitions =
+                        try self.takeTransitions(gpa);
+                },
+                else => unexpected(node),
             },
-            .brace_close => break,
-            else => unreachable,
+            .end => break,
         };
 
         return index;
@@ -143,20 +148,13 @@ const Walker = struct {
     fn takeStates(self: *Walker, gpa: Allocator) Error!std.ArrayList(usize) {
         var result: std.ArrayList(usize) = .empty;
 
-        try self.discard(gpa, .brace_open);
-        while (self.iter.peek()) |node| {
-            switch (node) {
+        while (self.iter.peek()) |item| switch (item) {
+            .node => |node| switch (node) {
                 .state => try result.append(gpa, try self.takeState(gpa)),
-                .brace_close => {
-                    try self.discard(gpa, .brace_close);
-                    break;
-                },
-                else => {
-                    std.debug.print("{}\n", .{node});
-                    unreachable;
-                },
-            }
-        }
+                else => unexpected(node),
+            },
+            .end => break,
+        };
 
         return result;
     }
@@ -164,11 +162,12 @@ const Walker = struct {
     fn takeEvents(self: *Walker, gpa: Allocator) Error!std.ArrayList(Event) {
         var result: std.ArrayList(Event) = .empty;
 
-        try self.discard(gpa, .brace_open);
-        while (try self.iter.next(gpa)) |node| switch (node) {
-            .map => |map| try result.append(gpa, try self.takeEvent(gpa, map)),
-            .brace_close => break,
-            else => unreachable,
+        while (try self.iter.next(gpa)) |item| switch (item) {
+            .node => |node| switch (node) {
+                .map => |map| try result.append(gpa, try self.takeEvent(gpa, map)),
+                else => unexpected(node),
+            },
+            .end => break,
         };
 
         return result;
@@ -185,6 +184,41 @@ const Walker = struct {
             ),
         };
     }
+
+    fn takeTransitions(
+        self: *Walker,
+        gpa: Allocator,
+    ) Error!std.ArrayList(Transition) {
+        var result: std.ArrayList(Transition) = .empty;
+
+        try self.discard(gpa, .identifier);
+        while (try self.iter.next(gpa)) |item| switch (item) {
+            .node => |node| switch (node) {
+                .transition => try result.append(gpa, try self.takeTransition(gpa)),
+                else => unexpected(node),
+            },
+            .end => break,
+        };
+
+        return result;
+    }
+    fn takeTransition(self: *Walker, gpa: Allocator) Error!Transition {
+        try self.discard(gpa, .transition);
+
+        var start: bool = false;
+        while (try self.iter.next(gpa)) |item| switch (item) {
+            .node => |node| switch (node) {
+                .star => start = true,
+                else => unreachable,
+            },
+            .end => break,
+        };
+
+        return .{
+            .start = start,
+        };
+    }
+
     fn takeString(self: *Walker, gpa: Allocator) Error![]const u8 {
         try self.discard(gpa, .string);
         const content = try self.take(gpa, .string_content);
@@ -195,15 +229,16 @@ const Walker = struct {
     fn takeLang(self: *Walker, gpa: Allocator) Error!Event.Lang {
         var result: Event.Lang = .empty;
 
-        try self.discard(gpa, .brace_open);
-        while (try self.iter.next(gpa)) |node| switch (node) {
-            .bare => try result.put(
-                gpa,
-                try self.takeIdentifier(gpa),
-                try self.takeString(gpa),
-            ),
-            .brace_close => break,
-            else => unreachable,
+        while (try self.iter.next(gpa)) |item| switch (item) {
+            .node => |node| switch (node) {
+                .bare => try result.put(
+                    gpa,
+                    try self.takeIdentifier(gpa),
+                    try self.takeString(gpa),
+                ),
+                else => unexpected(node),
+            },
+            .end => break,
         };
 
         return result;
@@ -211,6 +246,12 @@ const Walker = struct {
 
     fn printCurrent(self: *const Walker) void {
         std.debug.print("{any}\n", .{self.iter.peek()});
+    }
+    fn unexpectedEnd() noreturn {
+        return std.debug.panic("unexpected end", .{});
+    }
+    fn unexpected(node: Ast.Node) noreturn {
+        return std.debug.panic("unexpected node: {}\n", .{node});
     }
 };
 
@@ -221,5 +262,6 @@ const assert = std.debug.assert;
 const Token = @import("Token.zig");
 const Ast = @import("Ast.zig");
 
-const State = @import("machine/State.zig");
 const Event = @import("machine/Event.zig");
+const State = @import("machine/State.zig");
+const Transition = @import("machine/Transition.zig");

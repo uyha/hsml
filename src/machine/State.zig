@@ -82,7 +82,7 @@ pub const Full = struct {
     events: std.ArrayList(Event),
     guards: std.ArrayList(void),
     actions: std.ArrayList(void),
-    transitions: std.ArrayList(void),
+    transitions: std.ArrayList(Transition),
 };
 pub const Definition = union(enum) {
     bare: void,
@@ -93,3 +93,4 @@ pub const Definition = union(enum) {
 const std = @import("std");
 
 const Event = @import("Event.zig");
+const Transition = @import("Transition.zig");

@@ -141,10 +141,10 @@ fn machine(init: Init) !void {
         \\      states { chilling, resting from [[resting.hsml]] }
         \\    },
         \\  },
-        // \\  transitions {
-        // \\    *(pausing, green) -> accelerating,
+        \\  transitions {
+        \\    *(pausing, green) -> accelerating,
         // \\     (accelerating, speed) -> running
-        // \\  },
+        \\  },
         \\}
     );
     const scanner: Scanner = try .scan(arena, &reader);

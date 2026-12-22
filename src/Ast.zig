@@ -400,8 +400,18 @@ const Parser = struct {
 };
 
 pub const Iterator = struct {
-    stack: std.ArrayList(usize) = .empty,
+    stack: std.ArrayList(Index) = .empty,
     nodes: []const Node,
+
+    pub const Index = union(enum) {
+        index: usize,
+        end,
+
+        fn at(value: usize) Index {
+            return .{ .index = value };
+        }
+    };
+    pub const Item = union(enum) { node: Node, end };
 
     pub fn init(
         gpa: Allocator,
@@ -411,7 +421,7 @@ pub const Iterator = struct {
         var result: Iterator = .{ .nodes = nodes };
 
         for (initial) |item| {
-            try result.stack.append(gpa, item);
+            try result.stack.append(gpa, .at(item));
         }
 
         return result;
@@ -420,101 +430,110 @@ pub const Iterator = struct {
         self.stack.deinit(gpa);
     }
 
-    pub fn peek(self: *const Iterator) ?Node {
-        return self.nodes[self.stack.getLastOrNull() orelse return null];
+    pub fn peek(self: *const Iterator) ?Item {
+        if (self.stack.getLastOrNull()) |index| {
+            return switch (index) {
+                .index => |value| .{ .node = self.nodes[value] },
+                .end => .end,
+            };
+        }
+        return null;
+    }
+    pub fn pop(self: *Iterator) ?Item {
+        if (self.peek()) |item| {
+            _ = self.stack.pop();
+            return item;
+        }
+        return null;
     }
 
-    pub fn next(self: *Iterator, gpa: Allocator) Allocator.Error!?Node {
-        const node = self.nodes[self.stack.pop() orelse return null];
+    pub fn next(self: *Iterator, gpa: Allocator) Allocator.Error!?Item {
+        const item = self.pop() orelse return null;
+        const node = switch (item) {
+            .node => |node| node,
+            .end => return .end,
+        };
 
         // Do not remove the braces while iterating, they mark the beginning (not so
         // important) and the end (very important) of a many item structure.
         node: switch (node) {
             .bare => |payload| {
-                try self.stack.append(gpa, payload.string);
-                try self.stack.append(gpa, payload.name);
+                try self.stack.append(gpa, .at(payload.string));
+                try self.stack.append(gpa, .at(payload.name));
             },
             .map => |payload| {
                 switch (payload) {
                     .bare => |bare| continue :node self.nodes[bare],
                     .lang => |lang| {
-                        try self.stack.append(gpa, lang.close);
-                        try self.appendItems(gpa, lang.items.items);
-                        try self.stack.append(gpa, lang.open);
-                        try self.stack.append(gpa, lang.name);
+                        try self.stack.append(gpa, .end);
+                        try self.appendNodes(gpa, lang.items.items);
+                        try self.stack.append(gpa, .at(lang.name));
                     },
                 }
             },
-            .state => |payload| {
-                switch (payload) {
-                    .bare => |bare| try self.stack.append(gpa, bare),
-                    .import => |import| {
-                        try self.stack.append(gpa, import.string);
-                        try self.stack.append(gpa, import.name);
-                    },
-                    .full => |full| {
-                        try self.stack.append(gpa, full.close);
-                        try self.appendItems(gpa, full.items.items);
-                        try self.stack.append(gpa, full.open);
-                        try self.stack.append(gpa, full.name);
-                    },
-                }
+            .state => |payload| switch (payload) {
+                .bare => |bare| try self.stack.append(gpa, .at(bare)),
+                .import => |import| {
+                    try self.stack.append(gpa, .at(import.string));
+                    try self.stack.append(gpa, .at(import.name));
+                },
+                .full => |full| {
+                    try self.stack.append(gpa, .end);
+                    try self.appendNodes(gpa, full.items.items);
+                    try self.stack.append(gpa, .at(full.name));
+                },
             },
             .transition => |payload| {
+                try self.stack.append(gpa, .end);
                 if (payload.to) |index| {
-                    try self.stack.append(gpa, index);
+                    try self.stack.append(gpa, .at(index));
                 }
                 if (payload.action) |index| {
-                    try self.stack.append(gpa, index);
+                    try self.stack.append(gpa, .at(index));
                 }
                 if (payload.guard) |index| {
-                    try self.stack.append(gpa, index);
+                    try self.stack.append(gpa, .at(index));
                 }
-                try self.stack.append(gpa, payload.from);
+                try self.stack.append(gpa, .at(payload.from));
                 if (payload.star) |index| {
-                    try self.stack.append(gpa, index);
+                    try self.stack.append(gpa, .at(index));
                 }
             },
             .transition_from => |payload| {
-                try self.stack.append(gpa, payload.event);
-                try self.stack.append(gpa, payload.state);
+                try self.stack.append(gpa, .at(payload.event));
+                try self.stack.append(gpa, .at(payload.state));
             },
             .transition_to => |payload| {
-                try self.stack.append(gpa, payload.name);
+                try self.stack.append(gpa, .at(payload.name));
             },
             .string => |payload| {
-                try self.stack.append(gpa, payload.content);
+                try self.stack.append(gpa, .at(payload.content));
             },
             .states, .events => |payload| {
-                try self.stack.append(gpa, payload.close);
-                try self.appendItems(gpa, payload.items.items);
-                try self.stack.append(gpa, payload.open);
+                try self.stack.append(gpa, .end);
+                try self.appendNodes(gpa, payload.items.items);
             },
-            inline else => |payload, tag| {
-                switch (@TypeOf(payload)) {
-                    Token, Token.Type => {},
-                    Many => {
-                        try self.stack.append(gpa, payload.close);
-                        try self.appendItems(gpa, payload.items.items);
-                        try self.stack.append(gpa, payload.open);
-                        try self.stack.append(gpa, payload.name);
-                    },
-                    else => @compileError(std.fmt.comptimePrint(
-                        "{} is not handled",
-                        .{tag},
-                    )),
-                }
+            inline else => |payload, tag| switch (@TypeOf(payload)) {
+                Token, Token.Type => {},
+                Many => {
+                    try self.stack.append(gpa, .end);
+                    try self.appendNodes(gpa, payload.items.items);
+                    try self.stack.append(gpa, .at(payload.name));
+                },
+                else => @compileError(
+                    std.fmt.comptimePrint("{} is not handled", .{tag}),
+                ),
             },
         }
 
-        return node;
+        return .{ .node = node };
     }
 
-    fn appendItems(self: *Iterator, gpa: Allocator, items: []const usize) Allocator.Error!void {
+    fn appendNodes(self: *Iterator, gpa: Allocator, items: []const usize) Allocator.Error!void {
         var bound = items.len;
         while (bound > 0) : (bound -= 1) {
             const i = bound - 1;
-            try self.stack.append(gpa, items[i]);
+            try self.stack.append(gpa, .at(items[i]));
         }
     }
 };
