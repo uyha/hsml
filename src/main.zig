@@ -127,11 +127,15 @@ fn machine(init: Init) !void {
     var reader: std.Io.Reader = .fixed(
         \\simple {
         \\  events {
-        \\    speed { zig [[Speed]], cpp [[Speed]] }
+        \\    speed {
+        \\      zig [[Speed]],
+        \\      cpp [[Speed]]
+        \\    }
         \\    red [[Red]],
         \\    yellow [[Yellow]],
         \\    green [[Green]],
         \\  },
+        \\  actions {},
         \\  states {
         \\    running from [[running.hsml]],
         \\    pausing,
@@ -142,8 +146,20 @@ fn machine(init: Init) !void {
         \\    },
         \\  },
         \\  transitions {
-        \\    *(pausing, green) -> accelerating,
-        // \\     (accelerating, speed) -> running
+        \\    *(pausing, _) when (has_pedestrian, has_pedestrian)
+        \\                  call (accelerate, accelerate)
+        \\                  goto accelerating,
+        \\
+        \\     (running, red) call (harsh_stop)
+        \\                    goto pausing,
+        \\     (running, yellow) call (soft_stop)
+        \\                       goto pausing,
+        \\     (running, green) when (has_pedestrian)
+        \\                      call (harsh_stop)
+        \\                      goto pausing,
+        \\
+        \\     (_, speed) when (stable_speed)
+        \\                goto running,
         \\  },
         \\}
     );
@@ -164,28 +180,7 @@ fn machine(init: Init) !void {
     });
 
     const root = sm.states[0];
-    switch (root.definition) {
-        .bare, .import => std.debug.print("{f}\n", .{root.formatter(sm.states, 0)}),
-        .full => |full| {
-            std.debug.print("state={s}\n", .{root.name});
-
-            std.debug.print("states:\n", .{});
-            for (full.states.items) |sub| {
-                const current = sm.states[sub];
-                std.debug.print("  {f}\n", .{current.formatter(sm.states, 1)});
-            }
-
-            std.debug.print("events:\n", .{});
-            for (full.events.items) |event| {
-                std.debug.print("  {f}\n", .{event});
-            }
-
-            std.debug.print("transitions:\n", .{});
-            for (full.transitions.items) |tran| {
-                std.debug.print("  {}\n", .{tran});
-            }
-        },
-    }
+    std.debug.print("{f}\n", .{root.formatter(sm.states, 0)});
 }
 
 const hsml = @import("hsml");

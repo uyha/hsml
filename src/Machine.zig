@@ -66,6 +66,13 @@ const Walker = struct {
 
         return @field(node, @tagName(tag));
     }
+    fn maybeAt(
+        self: *const Walker,
+        index: ?usize,
+        comptime tag: Ast.Node.Tag,
+    ) Error!?@FieldType(Ast.Node, @tagName(tag)) {
+        return try self.at(index orelse return null, tag);
+    }
 
     fn getIdentifier(self: *const Walker, index: usize) Error![]const u8 {
         const content: Token = try self.at(index, .identifier);
@@ -122,6 +129,7 @@ const Walker = struct {
 
                 state.transitions = result;
             },
+            .actions => {},
             else => |node| unexpected(node),
         };
 
@@ -186,16 +194,59 @@ const Walker = struct {
         for (transitions.items.items) |item| switch (self.nodes[item]) {
             .transition => |transition| try result.append(
                 gpa,
-                try getTransition(transition),
+                try self.getTransition(gpa, transition),
             ),
             else => |node| unexpected(node),
         };
 
         return result;
     }
-    fn getTransition(transition: Ast.Transition) Error!Transition {
+    fn getTransition(
+        self: *const Walker,
+        gpa: Allocator,
+        transition: Ast.Transition,
+    ) Error!Transition {
+        const start = transition.star != null;
+        const from: Ast.Transition.From = try self.at(transition.from, .transition_from);
+        const to: ?Ast.Transition.To = try self.maybeAt(transition.to, .transition_to);
+        const guards: ?Ast.Many = try self.maybeAt(transition.guard, .transition_guards);
+        const actions: ?Ast.Many = try self.maybeAt(transition.action, .transition_actions);
+
         return .{
-            .start = transition.star != null,
+            .start = start,
+            .state = switch (self.nodes[from.state]) {
+                .identifier => .name(try self.getIdentifier(from.state)),
+                .underscore => .any,
+                else => |node| unexpected(node),
+            },
+            .event = switch (self.nodes[from.event]) {
+                .identifier => .name(try self.getIdentifier(from.event)),
+                .underscore => .any,
+                else => |node| unexpected(node),
+            },
+            .guards = blk: {
+                var items: std.ArrayList([]const u8) = .empty;
+
+                if (guards) |many| {
+                    for (many.items.items) |index| {
+                        try items.append(gpa, try self.getIdentifier(index));
+                    }
+                }
+
+                break :blk try items.toOwnedSlice(gpa);
+            },
+            .actions = blk: {
+                var items: std.ArrayList([]const u8) = .empty;
+
+                if (actions) |many| {
+                    for (many.items.items) |index| {
+                        try items.append(gpa, try self.getIdentifier(index));
+                    }
+                }
+
+                break :blk try items.toOwnedSlice(gpa);
+            },
+            .to = if (to) |payload| try self.getIdentifier(payload.name) else null,
         };
     }
 

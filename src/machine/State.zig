@@ -39,41 +39,53 @@ const Formatter = struct {
 
     pub fn format(self: Formatter, writer: *std.Io.Writer) std.Io.Writer.Error!void {
         switch (self.state.definition) {
-            .bare => try writer.print("bare: {s}", .{
-                self.state.name,
-            }),
-            .import => |value| try writer.print("import: {s} from {s}", .{
-                self.state.name,
-                value,
-            }),
+            .bare => {
+                try printIndent(writer, self.indent);
+                try writer.print("{s}", .{self.state.name});
+            },
+            .import => |value| {
+                try printIndent(writer, self.indent);
+                try writer.print("{s} from {s}", .{ self.state.name, value });
+            },
             .full => |value| {
-                try writer.print("full: {s}\n", .{self.state.name});
+                try printIndent(writer, self.indent);
+                try writer.print("{s} {{\n", .{self.state.name});
 
-                for (0..self.indent) |_| {
-                    try writer.print("    ", .{});
-                }
-                try writer.print("states:\n", .{});
+                if (self.states.len > 0) {
+                    try printIndent(writer, self.indent + 1);
+                    try writer.print("states {{\n", .{});
 
-                for (value.states.items) |state| {
-                    for (0..self.indent) |_| {
-                        try writer.print("      ", .{});
+                    for (value.states.items) |state| {
+                        try writer.print("{f}\n", .{
+                            self.states[state].formatter(self.states, self.indent + 2),
+                        });
                     }
-                    try writer.print("{f}\n", .{self.states[state].formatter(self.states, self.indent + 1)});
+
+                    try printIndent(writer, self.indent + 1);
+                    try writer.print("}}\n", .{});
                 }
 
-                for (0..self.indent) |_| {
-                    try writer.print("    ", .{});
-                }
-                try writer.print("events:\n", .{});
+                if (value.events.items.len > 0) {
+                    try printIndent(writer, self.indent + 1);
+                    try writer.print("events {{\n", .{});
 
-                for (value.events.items) |event| {
-                    for (0..self.indent) |_| {
-                        try writer.print("      ", .{});
+                    for (value.events.items) |event| {
+                        for (0..self.indent + 2) |_| try writer.print("  ", .{});
+                        try writer.print("{f}\n", .{event});
                     }
-                    try writer.print("{f}\n", .{event});
+
+                    try printIndent(writer, self.indent + 1);
+                    try writer.print("}}\n", .{});
                 }
+
+                try printIndent(writer, self.indent);
+                try writer.print("}}\n", .{});
             },
         }
+    }
+
+    fn printIndent(writer: *std.Io.Writer, indent: usize) std.Io.Writer.Error!void {
+        for (0..indent) |_| try writer.print("  ", .{});
     }
 };
 

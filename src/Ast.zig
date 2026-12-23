@@ -42,8 +42,8 @@ pub const Node = union(enum) {
     transition: Transition,
     transition_from: Transition.From,
     transition_to: Transition.To,
-    transition_guard: Many,
-    transition_action: Many,
+    transition_guards: Many,
+    transition_actions: Many,
 
     when: Token,
     goto: Token,
@@ -352,7 +352,7 @@ const Parser = struct {
             .{ .open = .paren_open, .close = .paren_close, .seperator = .comma },
             identifier,
         );
-        return try self.append(.{ .transition_guard = content.of(name) });
+        return try self.append(.{ .transition_guards = content.of(name) });
     }
     fn transitionAction(self: *Parser) Error!?usize {
         const name = try self.token(.call) orelse return null;
@@ -360,7 +360,7 @@ const Parser = struct {
             .{ .open = .paren_open, .close = .paren_close, .seperator = .comma },
             identifier,
         );
-        return try self.append(.{ .transition_guard = content.of(name) });
+        return try self.append(.{ .transition_actions = content.of(name) });
     }
     fn transitionTo(self: *Parser) Error!?usize {
         return try self.append(.{ .transition_to = .{
