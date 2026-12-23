@@ -154,27 +154,25 @@ fn machine(init: Init) !void {
 
     const ast: Ast = try .parse(arena, content, tokens);
 
-    const nodes: []const Ast.Node = ast.nodes.items;
-
     const sm: Machine = try .init(arena, .{
         .content = content,
         .tokens = tokens,
 
         .root = ast.root,
         .eof = ast.eof,
-        .nodes = nodes,
+        .nodes = ast.nodes.items,
     });
 
-    const root = sm.states.items[0];
+    const root = sm.states[0];
     switch (root.definition) {
-        .bare, .import => std.debug.print("{f}\n", .{root.formatter(sm.states.items, 0)}),
+        .bare, .import => std.debug.print("{f}\n", .{root.formatter(sm.states, 0)}),
         .full => |full| {
             std.debug.print("state={s}\n", .{root.name});
 
             std.debug.print("states:\n", .{});
             for (full.states.items) |sub| {
-                const current = sm.states.items[sub];
-                std.debug.print("  {f}\n", .{current.formatter(sm.states.items, 1)});
+                const current = sm.states[sub];
+                std.debug.print("  {f}\n", .{current.formatter(sm.states, 1)});
             }
 
             std.debug.print("events:\n", .{});
