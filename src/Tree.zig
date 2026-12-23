@@ -1,4 +1,4 @@
-const Ast = @This();
+const Tree = @This();
 pub const Error = std.mem.Allocator.Error;
 
 root: usize,
@@ -9,18 +9,18 @@ pub fn parse(
     arena: std.mem.Allocator,
     content: []const u8,
     tokens: []const Token,
-) Error!Ast {
-    var ast: Ast = .{ .root = undefined, .eof = undefined, .nodes = .empty };
+) Error!Tree {
+    var tree: Tree = .{ .root = undefined, .eof = undefined, .nodes = .empty };
     var state: Parser = .{
         .arena = arena,
 
-        .nodes = &ast.nodes,
+        .nodes = &tree.nodes,
         .content = content,
         .tokens = tokens,
     };
-    ast.root = try state.state() orelse try state.missing(.brace_open);
-    ast.eof = try state.eof();
-    return ast;
+    tree.root = try state.state() orelse try state.missing(.brace_open);
+    tree.eof = try state.eof();
+    return tree;
 }
 
 pub const Node = union(enum) {
@@ -460,14 +460,14 @@ test {
     var scanner: Scanner = try .scan(arena, &reader);
     defer scanner.deinit(arena);
 
-    const ast: Ast = try .parse(
+    const tree: Tree = try .parse(
         arena,
         scanner.content.items,
         scanner.tokens.items,
     );
 
     const tokens = blk: {
-        var iter = try ast.iterator(arena);
+        var iter = try tree.iterator(arena);
         var tokens: std.ArrayList(Token) = .empty;
         while (try iter.next(arena)) |node| {
             switch (node) {

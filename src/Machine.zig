@@ -8,7 +8,7 @@ pub const Parsed = struct {
 
     root: usize,
     eof: usize,
-    nodes: []const Ast.Node,
+    nodes: []const Tree.Node,
 };
 
 pub const Error = Allocator.Error || error{ MissingRootState, MissingNode };
@@ -29,7 +29,7 @@ const Walker = struct {
 
     root: usize,
     eof: usize,
-    nodes: []const Ast.Node,
+    nodes: []const Tree.Node,
 
     states: std.ArrayList(State),
 
@@ -59,8 +59,8 @@ const Walker = struct {
     fn at(
         self: *const Walker,
         index: usize,
-        comptime tag: Ast.Node.Tag,
-    ) Error!@FieldType(Ast.Node, @tagName(tag)) {
+        comptime tag: Tree.Node.Tag,
+    ) Error!@FieldType(Tree.Node, @tagName(tag)) {
         const node = self.nodes[index];
         if (node != tag) unexpected(node);
 
@@ -69,8 +69,8 @@ const Walker = struct {
     fn maybeAt(
         self: *const Walker,
         index: ?usize,
-        comptime tag: Ast.Node.Tag,
-    ) Error!?@FieldType(Ast.Node, @tagName(tag)) {
+        comptime tag: Tree.Node.Tag,
+    ) Error!?@FieldType(Tree.Node, @tagName(tag)) {
         return try self.at(index orelse return null, tag);
     }
 
@@ -89,7 +89,7 @@ const Walker = struct {
         return self.states.items.len - 1;
     }
     fn getState(self: *Walker, gpa: Allocator, index: usize) Error!usize {
-        const node: Ast.State = try self.at(index, .state);
+        const node: Tree.State = try self.at(index, .state);
 
         return switch (node) {
             .bare => |identifier| try self.addState(gpa, .bare(
@@ -102,7 +102,7 @@ const Walker = struct {
             .full => |full| try self.getStateFull(gpa, full),
         };
     }
-    fn getStateFull(self: *Walker, gpa: Allocator, full: Ast.Many) Error!usize {
+    fn getStateFull(self: *Walker, gpa: Allocator, full: Tree.Many) Error!usize {
         const index = try self.addState(gpa, .full(
             try self.getIdentifier(full.name),
         ));
@@ -135,7 +135,7 @@ const Walker = struct {
 
         return index;
     }
-    fn getStates(self: *Walker, gpa: Allocator, states: Ast.Many) Error!std.ArrayList(usize) {
+    fn getStates(self: *Walker, gpa: Allocator, states: Tree.Many) Error!std.ArrayList(usize) {
         var result: std.ArrayList(usize) = .empty;
 
         for (states.items.items) |item| switch (self.nodes[item]) {
@@ -146,7 +146,7 @@ const Walker = struct {
         return result;
     }
 
-    fn getEvents(self: *const Walker, gpa: Allocator, events: Ast.Many) Error!std.ArrayList(Event) {
+    fn getEvents(self: *const Walker, gpa: Allocator, events: Tree.Many) Error!std.ArrayList(Event) {
         var result: std.ArrayList(Event) = .empty;
 
         for (events.items.items) |event| switch (self.nodes[event]) {
@@ -156,20 +156,20 @@ const Walker = struct {
 
         return result;
     }
-    fn getEvent(self: *const Walker, gpa: Allocator, map: Ast.Map) Error!Event {
+    fn getEvent(self: *const Walker, gpa: Allocator, map: Tree.Map) Error!Event {
         return switch (map) {
             .bare => |bare| self.getEventBare(bare),
             .lang => |lang| self.getEventLang(gpa, lang),
         };
     }
     fn getEventBare(self: *const Walker, index: usize) Error!Event {
-        const bare: Ast.Bare = try self.at(index, .bare);
+        const bare: Tree.Bare = try self.at(index, .bare);
         return .bare(
             try self.getIdentifier(bare.name),
             try self.getString(bare.string),
         );
     }
-    fn getEventLang(self: *const Walker, gpa: Allocator, lang: Ast.Many) Error!Event {
+    fn getEventLang(self: *const Walker, gpa: Allocator, lang: Tree.Many) Error!Event {
         var map: Event.Lang = .empty;
 
         for (lang.items.items) |item| switch (self.nodes[item]) {
@@ -187,7 +187,7 @@ const Walker = struct {
     fn getTransitions(
         self: *Walker,
         gpa: Allocator,
-        transitions: Ast.Many,
+        transitions: Tree.Many,
     ) Error!std.ArrayList(Transition) {
         var result: std.ArrayList(Transition) = .empty;
 
@@ -204,13 +204,13 @@ const Walker = struct {
     fn getTransition(
         self: *const Walker,
         gpa: Allocator,
-        transition: Ast.Transition,
+        transition: Tree.Transition,
     ) Error!Transition {
         const start = transition.star != null;
-        const from: Ast.Transition.From = try self.at(transition.from, .transition_from);
-        const to: ?Ast.Transition.To = try self.maybeAt(transition.to, .transition_to);
-        const guards: ?Ast.Many = try self.maybeAt(transition.guard, .transition_guards);
-        const actions: ?Ast.Many = try self.maybeAt(transition.action, .transition_actions);
+        const from: Tree.Transition.From = try self.at(transition.from, .transition_from);
+        const to: ?Tree.Transition.To = try self.maybeAt(transition.to, .transition_to);
+        const guards: ?Tree.Many = try self.maybeAt(transition.guard, .transition_guards);
+        const actions: ?Tree.Many = try self.maybeAt(transition.action, .transition_actions);
 
         return .{
             .start = start,
@@ -256,7 +256,7 @@ const Walker = struct {
     fn unexpectedEnd() noreturn {
         return std.debug.panic("unexpected end", .{});
     }
-    fn unexpected(node: Ast.Node) noreturn {
+    fn unexpected(node: Tree.Node) noreturn {
         return std.debug.panic("unexpected node: {}\n", .{node});
     }
 };
@@ -266,7 +266,7 @@ const Allocator = std.mem.Allocator;
 const assert = std.debug.assert;
 
 const Token = @import("Token.zig");
-const Ast = @import("Ast.zig");
+const Tree = @import("Tree.zig");
 
 const Event = @import("machine/Event.zig");
 const State = @import("machine/State.zig");

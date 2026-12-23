@@ -88,12 +88,12 @@ fn parse(init: Init) !void {
     const scan_end = Clock.boot.now(init.io);
 
     const parse_start = Clock.boot.now(init.io);
-    const ast: Ast = try .parse(arena, scanner.content.items, scanner.tokens.items);
+    const tree: Tree = try .parse(arena, scanner.content.items, scanner.tokens.items);
     const parse_end = Clock.boot.now(init.io);
-    std.debug.print("root: {}\n", .{ast.root});
+    std.debug.print("root: {}\n", .{tree.root});
 
     {
-        var iter = try ast.iterator(arena);
+        var iter = try tree.iterator(arena);
         while (try iter.next(arena)) |node| {
             std.debug.print("{}\n", .{node});
         }
@@ -102,7 +102,7 @@ fn parse(init: Init) !void {
 
     const content = scanner.content.items;
     {
-        var iter = try ast.iterator(arena);
+        var iter = try tree.iterator(arena);
         while (try iter.next(arena)) |node| {
             switch (node) {
                 inline else => |payload| {
@@ -168,15 +168,15 @@ fn machine(init: Init) !void {
     const content = scanner.content.items;
     const tokens = scanner.tokens.items;
 
-    const ast: Ast = try .parse(arena, content, tokens);
+    const tree: Tree = try .parse(arena, content, tokens);
 
     const sm: Machine = try .init(arena, .{
         .content = content,
         .tokens = tokens,
 
-        .root = ast.root,
-        .eof = ast.eof,
-        .nodes = ast.nodes.items,
+        .root = tree.root,
+        .eof = tree.eof,
+        .nodes = tree.nodes.items,
     });
 
     const root = sm.states[0];
@@ -185,7 +185,7 @@ fn machine(init: Init) !void {
 
 const hsml = @import("hsml");
 const Scanner = hsml.Scanner;
-const Ast = hsml.Ast;
+const Tree = hsml.Tree;
 const Machine = hsml.Machine;
 
 const std = @import("std");
