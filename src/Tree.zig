@@ -30,7 +30,7 @@ pub const Node = union(enum) {
 
     state: State,
 
-    bare: Bare,
+    bind: Bind,
     map: Map,
 
     states: Many,
@@ -77,13 +77,13 @@ pub const State = union(enum) {
     import: struct { name: usize, from: usize, string: usize },
     full: Many,
 };
-pub const Bare = struct {
+pub const Bind = struct {
     name: usize,
     string: usize,
 };
 pub const Map = union(enum) {
-    bare: usize,
-    lang: Many,
+    bind: usize,
+    entries: Many,
 };
 
 pub const Many = struct {
@@ -366,7 +366,7 @@ const Parser = struct {
             .name = try self.tokenOrMissing(.identifier),
         } });
     }
-    fn bare(self: *Parser) Error!?usize {
+    fn bind(self: *Parser) Error!?usize {
         const current = self.currentToken();
         const next = self.peek() orelse return null;
 
@@ -374,22 +374,22 @@ const Parser = struct {
             return null;
         }
 
-        return try self.append(.{ .bare = .{
+        return try self.append(.{ .bind = .{
             .name = try self.identifier() orelse unreachable,
             .string = try self.string() orelse unreachable,
         } });
     }
     fn map(self: *Parser) Error!?usize {
-        if (try self.bare()) |index| {
-            return try self.append(.{ .map = .{ .bare = index } });
+        if (try self.bind()) |index| {
+            return try self.append(.{ .map = .{ .bind = index } });
         }
 
         const name = try self.identifier() orelse return null;
         const result = try self.many(
             .{ .open = .brace_open, .close = .brace_close, .seperator = .comma },
-            bare,
+            bind,
         );
-        return try self.append(.{ .map = .{ .lang = result.of(name) } });
+        return try self.append(.{ .map = .{ .entries = result.of(name) } });
     }
 };
 
@@ -424,7 +424,7 @@ const Formatter = struct {
                 .transition_from,
                 .transition_to,
                 .string,
-                .bare,
+                .bind,
                 .map,
                 .events,
                 .actions,

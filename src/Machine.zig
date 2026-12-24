@@ -164,15 +164,15 @@ const Walker = struct {
     }
     fn getDecl(self: *const Walker, gpa: Allocator, T: type, map: Tree.Map) Error!T {
         return switch (map) {
-            .bare => |bare| self.getDeclBare(T, bare),
-            .lang => |lang| self.getDeclLanguage(gpa, T, lang),
+            .bind => |bind| self.getDeclBind(T, bind),
+            .entries => |lang| self.getDeclLanguage(gpa, T, lang),
         };
     }
-    fn getDeclBare(self: *const Walker, T: type, index: usize) Error!T {
-        const bare: Tree.Bare = try self.at(index, .bare);
-        return .bare(
-            try self.getIdentifier(bare.name),
-            try self.getString(bare.string),
+    fn getDeclBind(self: *const Walker, T: type, index: usize) Error!T {
+        const bind: Tree.Bind = try self.at(index, .bind);
+        return .bind(
+            try self.getIdentifier(bind.name),
+            try self.getString(bind.string),
         );
     }
     fn getDeclLanguage(
@@ -184,10 +184,10 @@ const Walker = struct {
         var language: Event.Language = .empty;
 
         for (lang.items) |item| switch (self.nodes[item]) {
-            .bare => |bare| try language.put(
+            .bind => |bind| try language.put(
                 gpa,
-                try self.getIdentifier(bare.name),
-                try self.getString(bare.string),
+                try self.getIdentifier(bind.name),
+                try self.getString(bind.string),
             ),
             else => |node| unexpected(node),
         };
@@ -282,11 +282,11 @@ fn Declaration(tag: anytype) type {
         }
 
         pub const Self = @This();
-        pub const Body = union(enum) { bare: []const u8, language: Language };
+        pub const Body = union(enum) { bind: []const u8, language: Language };
         pub const Language = std.StringArrayHashMapUnmanaged([]const u8);
 
-        pub fn bare(name: []const u8, body: []const u8) Self {
-            return .{ .name = name, .body = .{ .bare = body } };
+        pub fn bind(name: []const u8, body: []const u8) Self {
+            return .{ .name = name, .body = .{ .bind = body } };
         }
         pub fn language(name: []const u8, body: Language) Self {
             return .{ .name = name, .body = .{ .language = body } };
@@ -294,7 +294,7 @@ fn Declaration(tag: anytype) type {
 
         pub fn format(self: *const Self, writer: *std.Io.Writer) std.Io.Writer.Error!void {
             switch (self.body) {
-                .bare => |value| try writer.print("{s} [[{s}]]", .{ self.name, value }),
+                .bind => |value| try writer.print("{s} [[{s}]]", .{ self.name, value }),
                 .language => |value| {
                     var iter = value.iterator();
 
