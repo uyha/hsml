@@ -110,7 +110,7 @@ const Walker = struct {
         for (full.items.items) |item| switch (self.nodes[item]) {
             .events => |events| {
                 const result = try self.getEvents(gpa, events);
-                const state = &self.states.items[index].definition.full;
+                const state = &self.states.items[index].body.full;
 
                 state.events = result;
             },
@@ -119,13 +119,13 @@ const Walker = struct {
                 // `.getStates` can relocate `.states` which makes the assignment assigns
                 // to a stale value
                 const result = try self.getStates(gpa, states);
-                const state = &self.states.items[index].definition.full;
+                const state = &self.states.items[index].body.full;
 
                 state.states = result;
             },
             .transitions => |transitions| {
                 const result = try self.getTransitions(gpa, transitions);
-                const state = &self.states.items[index].definition.full;
+                const state = &self.states.items[index].body.full;
 
                 state.transitions = result;
             },
@@ -170,10 +170,10 @@ const Walker = struct {
         );
     }
     fn getEventLang(self: *const Walker, gpa: Allocator, lang: Tree.Many) Error!Event {
-        var map: Event.Lang = .empty;
+        var language: Event.Language = .empty;
 
         for (lang.items.items) |item| switch (self.nodes[item]) {
-            .bare => |bare| try map.put(
+            .bare => |bare| try language.put(
                 gpa,
                 try self.getIdentifier(bare.name),
                 try self.getString(bare.string),
@@ -181,7 +181,7 @@ const Walker = struct {
             else => |node| unexpected(node),
         };
 
-        return .lang(try self.getIdentifier(lang.name), map);
+        return .language(try self.getIdentifier(lang.name), language);
     }
 
     fn getTransitions(
@@ -214,7 +214,7 @@ const Walker = struct {
 
         return .{
             .start = start,
-            .state = switch (self.nodes[from.state]) {
+            .from = switch (self.nodes[from.state]) {
                 .identifier => .name(try self.getIdentifier(from.state)),
                 .underscore => .any,
                 else => |node| unexpected(node),
@@ -261,13 +261,229 @@ const Walker = struct {
     }
 };
 
+pub const Action = struct {};
+pub const Event = struct {
+    name: []const u8,
+    body: Body,
+
+    pub const Body = union(enum) { bare: []const u8, language: Language };
+    pub const Language = std.StringArrayHashMapUnmanaged([]const u8);
+
+    pub fn bare(name: []const u8, content: []const u8) Event {
+        return .{ .name = name, .body = .{ .bare = content } };
+    }
+    pub fn language(name: []const u8, body: Language) Event {
+        return .{ .name = name, .body = .{ .language = body } };
+    }
+
+    pub fn format(self: *const Event, writer: *std.Io.Writer) std.Io.Writer.Error!void {
+        switch (self.body) {
+            .bare => |value| try writer.print("{s} [[{s}]]", .{ self.name, value }),
+            .language => |value| {
+                var iter = value.iterator();
+
+                try writer.print("{s}:", .{self.name});
+                while (iter.next()) |item| {
+                    try writer.print("\n    {s} [[{s}]]", .{
+                        item.key_ptr.*,
+                        item.value_ptr.*,
+                    });
+                }
+            },
+        }
+    }
+};
+pub const State = struct {
+    name: []const u8,
+    body: Body,
+
+    pub fn bare(name: []const u8) State {
+        return .{ .name = name, .body = .bare };
+    }
+    pub fn import(name: []const u8, source: []const u8) State {
+        return .{ .name = name, .body = .{ .import = source } };
+    }
+    pub fn full(name: []const u8) State {
+        return .{
+            .name = name,
+            .body = .{
+                .full = .{
+                    .states = .empty,
+                    .events = .empty,
+                    .guards = .empty,
+                    .actions = .empty,
+                    .transitions = .empty,
+                },
+            },
+        };
+    }
+
+    pub fn formatter(self: *const State, states: []const State, indent: usize) Formatter {
+        return .{
+            .state = self,
+            .states = states,
+            .indent = indent,
+        };
+    }
+
+    const Formatter = struct {
+        state: *const State,
+        states: []const State,
+        indent: usize,
+
+        pub fn format(self: Formatter, writer: *std.Io.Writer) std.Io.Writer.Error!void {
+            switch (self.state.body) {
+                .bare => {
+                    try printIndent(writer, self.indent);
+                    try writer.print("{s}", .{self.state.name});
+                },
+                .import => |value| {
+                    try printIndent(writer, self.indent);
+                    try writer.print("{s} from {s}", .{ self.state.name, value });
+                },
+                .full => |value| {
+                    try printIndent(writer, self.indent);
+                    try writer.print("{s} {{\n", .{self.state.name});
+
+                    if (self.states.len > 0) {
+                        try printIndent(writer, self.indent + 1);
+                        try writer.print("states {{\n", .{});
+
+                        for (value.states.items) |state| {
+                            try writer.print("{f}\n", .{
+                                self.states[state].formatter(self.states, self.indent + 2),
+                            });
+                        }
+
+                        try printIndent(writer, self.indent + 1);
+                        try writer.print("}}\n", .{});
+                    }
+
+                    if (value.events.items.len > 0) {
+                        try printIndent(writer, self.indent + 1);
+                        try writer.print("events {{\n", .{});
+
+                        for (value.events.items) |event| {
+                            for (0..self.indent + 2) |_| try writer.print("  ", .{});
+                            try writer.print("{f}\n", .{event});
+                        }
+
+                        try printIndent(writer, self.indent + 1);
+                        try writer.print("}}\n", .{});
+                    }
+
+                    if (value.transitions.items.len > 0) {
+                        try printIndent(writer, self.indent + 1);
+                        try writer.print("transitions {{\n", .{});
+
+                        for (value.transitions.items) |event| {
+                            for (0..self.indent + 2) |_| try writer.print("  ", .{});
+                            try writer.print("{f}\n", .{event});
+                        }
+
+                        try printIndent(writer, self.indent + 1);
+                        try writer.print("}}\n", .{});
+                    }
+
+                    try printIndent(writer, self.indent);
+                    try writer.print("}}", .{});
+                },
+            }
+        }
+
+        fn printIndent(writer: *std.Io.Writer, indent: usize) std.Io.Writer.Error!void {
+            for (0..indent) |_| try writer.print("  ", .{});
+        }
+    };
+
+    pub const Full = struct {
+        states: std.ArrayList(usize),
+        events: std.ArrayList(Event),
+        guards: std.ArrayList(void),
+        actions: std.ArrayList(void),
+        transitions: std.ArrayList(Transition),
+    };
+    pub const Body = union(enum) {
+        bare: void,
+        import: []const u8,
+        full: Full,
+    };
+};
+pub const Transition = struct {
+    start: bool,
+    from: Transition.State,
+    event: Transition.Event,
+    guards: []const []const u8,
+    actions: []const []const u8,
+    to: ?[]const u8,
+
+    pub fn deinit(self: *const Transition, gpa: std.mem.Allocator) void {
+        gpa.free(self.guards);
+        gpa.free(self.actions);
+    }
+
+    pub fn format(self: Transition, writer: *std.Io.Writer) std.Io.Writer.Error!void {
+        try writer.print("{s}({s}, {s})", .{
+            if (self.start) "*" else " ",
+            if (self.from == .named) self.from.named else "_",
+            if (self.event == .named) self.event.named else "_",
+        });
+
+        if (self.guards.len > 0) {
+            try writer.print(" when (", .{});
+
+            for (self.guards, 0..) |guard, i| {
+                if (i == 0) {
+                    try writer.print("{s}", .{guard});
+                } else {
+                    try writer.print(", {s}", .{guard});
+                }
+            }
+
+            try writer.print(")", .{});
+        }
+
+        if (self.actions.len > 0) {
+            try writer.print(" call (", .{});
+
+            for (self.actions, 0..) |action, i| {
+                if (i == 0) {
+                    try writer.print("{s}", .{action});
+                } else {
+                    try writer.print(", {s}", .{action});
+                }
+            }
+
+            try writer.print(")", .{});
+        }
+
+        if (self.to) |name| {
+            try writer.print(" goto {s}", .{name});
+        }
+    }
+
+    pub const State = union(enum) {
+        named: []const u8,
+        any,
+
+        pub fn name(value: []const u8) @This() {
+            return .{ .named = value };
+        }
+    };
+
+    pub const Event = union(enum) {
+        named: []const u8,
+        any,
+
+        pub fn name(value: []const u8) @This() {
+            return .{ .named = value };
+        }
+    };
+};
+
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const assert = std.debug.assert;
 
 const Token = @import("Token.zig");
 const Tree = @import("Tree.zig");
-
-const Event = @import("machine/Event.zig");
-const State = @import("machine/State.zig");
-const Transition = @import("machine/Transition.zig");
