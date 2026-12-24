@@ -130,7 +130,7 @@ fn machine(init: Init) !void {
         \\    speed {
         \\      zig [[Speed]],
         \\      cpp [[Speed]]
-        \\    }
+        \\    },
         \\    red [[Red]],
         \\    yellow [[Yellow]],
         \\    green [[Green]],
@@ -182,11 +182,9 @@ fn machine(init: Init) !void {
 
         .root = tree.root,
         .eof = tree.eof,
-        .nodes = tree.nodes.items,
+        .nodes = tree.nodes,
     });
-
-    const root = sm.states[sm.root];
-    std.debug.print("{f}\n", .{root.formatter(sm.states, 0)});
+    std.debug.print("{f}\n", .{sm.states[sm.root].formatter(sm.states, 0)});
 }
 
 const hsml = @import("hsml");

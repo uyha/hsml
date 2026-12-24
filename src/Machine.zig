@@ -112,7 +112,7 @@ const Walker = struct {
         var actions: std.ArrayList(Action) = .empty;
         var guards: std.ArrayList(Guard) = .empty;
 
-        for (full.items.items) |item| switch (self.nodes[item]) {
+        for (full.items) |item| switch (self.nodes[item]) {
             .events => |many| events = try self.getDecls(gpa, Event, many),
             .states => |many| states = try self.getStates(gpa, many),
             .transitions => |many| transitions = try self.getTransitions(gpa, many),
@@ -139,7 +139,7 @@ const Walker = struct {
     ) Error!std.ArrayList(usize) {
         var result: std.ArrayList(usize) = .empty;
 
-        for (states.items.items) |item| switch (self.nodes[item]) {
+        for (states.items) |item| switch (self.nodes[item]) {
             .state => try result.append(gpa, try self.getState(gpa, item)),
             else => |node| unexpected(node),
         };
@@ -155,7 +155,7 @@ const Walker = struct {
     ) Error!std.ArrayList(T) {
         var result: std.ArrayList(T) = .empty;
 
-        for (events.items.items) |event| switch (self.nodes[event]) {
+        for (events.items) |event| switch (self.nodes[event]) {
             .map => |map| try result.append(gpa, try self.getDecl(gpa, T, map)),
             else => |node| unexpected(node),
         };
@@ -183,7 +183,7 @@ const Walker = struct {
     ) Error!T {
         var language: Event.Language = .empty;
 
-        for (lang.items.items) |item| switch (self.nodes[item]) {
+        for (lang.items) |item| switch (self.nodes[item]) {
             .bare => |bare| try language.put(
                 gpa,
                 try self.getIdentifier(bare.name),
@@ -202,7 +202,7 @@ const Walker = struct {
     ) Error!std.ArrayList(Transition) {
         var result: std.ArrayList(Transition) = .empty;
 
-        for (transitions.items.items) |item| switch (self.nodes[item]) {
+        for (transitions.items) |item| switch (self.nodes[item]) {
             .transition => |transition| try result.append(
                 gpa,
                 try self.getTransition(gpa, transition),
@@ -239,7 +239,7 @@ const Walker = struct {
                 var items: std.ArrayList([]const u8) = .empty;
 
                 if (guards) |many| {
-                    for (many.items.items) |index| {
+                    for (many.items) |index| {
                         try items.append(gpa, try self.getIdentifier(index));
                     }
                 }
@@ -250,7 +250,7 @@ const Walker = struct {
                 var items: std.ArrayList([]const u8) = .empty;
 
                 if (actions) |many| {
-                    for (many.items.items) |index| {
+                    for (many.items) |index| {
                         try items.append(gpa, try self.getIdentifier(index));
                     }
                 }

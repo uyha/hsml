@@ -3,24 +3,26 @@ pub const Error = std.mem.Allocator.Error;
 
 root: usize,
 eof: usize,
-nodes: std.ArrayList(Node),
+nodes: []const Node,
 
 pub fn parse(
     arena: std.mem.Allocator,
     content: []const u8,
     tokens: []const Token,
 ) Error!Tree {
-    var tree: Tree = .{ .root = undefined, .eof = undefined, .nodes = .empty };
+    var nodes: std.ArrayList(Node) = .empty;
     var state: Parser = .{
         .arena = arena,
 
-        .nodes = &tree.nodes,
+        .nodes = &nodes,
         .content = content,
         .tokens = tokens,
     };
-    tree.root = try state.state() orelse try state.missing(.brace_open);
-    tree.eof = try state.eof();
-    return tree;
+    return .{
+        .root = try state.state() orelse try state.missing(.brace_open),
+        .eof = try state.eof(),
+        .nodes = try nodes.toOwnedSlice(arena),
+    };
 }
 
 pub const Node = union(enum) {
@@ -59,11 +61,7 @@ pub const Node = union(enum) {
     underscore: Token,
     from: Token,
 
-    string: struct {
-        open: usize,
-        content: usize,
-        close: usize,
-    },
+    string: struct { open: usize, content: usize, close: usize },
     string_open: Token,
     string_content: Token,
     string_close: Token,
@@ -93,8 +91,8 @@ pub const Many = struct {
     open: usize,
     close: usize,
 
-    items: std.ArrayList(usize) = .empty,
-    seps: std.ArrayList(usize) = .empty,
+    items: []const usize,
+    seps: []const usize,
 };
 
 pub const Transition = struct {
@@ -273,8 +271,8 @@ const Parser = struct {
     const ManyResult = struct {
         open: usize,
         close: usize,
-        items: std.ArrayList(usize),
-        seps: std.ArrayList(usize),
+        items: []const usize,
+        seps: []const usize,
 
         fn of(self: ManyResult, name: usize) Many {
             return .{
@@ -323,8 +321,8 @@ const Parser = struct {
         return .{
             .open = open,
             .close = close,
-            .items = items,
-            .seps = seps,
+            .items = try items.toOwnedSlice(self.arena),
+            .seps = try seps.toOwnedSlice(self.arena),
         };
     }
 
@@ -394,6 +392,57 @@ const Parser = struct {
         return try self.append(.{ .map = .{ .lang = result.of(name) } });
     }
 };
+
+const Formatter = struct {
+    tree: *const Tree,
+    content: []const u8,
+
+    pub fn format(self: Formatter, writer: *std.Io.Writer) std.Io.Writer.Error!void {
+        for (self.tree.nodes) |node| {
+            switch (node) {
+                .brace_close,
+                .brace_open,
+                .call,
+                .colon,
+                .comma,
+                .from,
+                .goto,
+                .identifier,
+                .paren_close,
+                .paren_open,
+                .star,
+                .underscore,
+                .string_open,
+                .string_content,
+                .string_close,
+                .when,
+                => |token| try writer.print("'{s}'", .{token.lexeme(self.content)}),
+                inline .transitions,
+                .transition,
+                .transition_actions,
+                .transition_guards,
+                .transition_from,
+                .transition_to,
+                .string,
+                .bare,
+                .map,
+                .events,
+                .actions,
+                .guards,
+                .state,
+                .states,
+                => |_, tag| try writer.print("<{s}>", .{@tagName(tag)}),
+                .missing => |value| try writer.print("missing \"{f}\"", .{value}),
+                else => try writer.print("{}", .{node}),
+            }
+
+            try writer.print("\n", .{});
+        }
+    }
+};
+pub fn formatter(self: *const Tree, content: []const u8) Formatter {
+    return .{ .tree = self, .content = content };
+}
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;

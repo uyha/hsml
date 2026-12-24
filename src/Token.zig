@@ -30,6 +30,23 @@ pub const Type = enum {
     eof,
 
     unexpected,
+
+    pub fn format(self: Type, writer: *std.Io.Writer) std.Io.Writer.Error!void {
+        try writer.print("{s}", .{switch (self) {
+            .colon => ":",
+            .star => "*",
+            .comma => ",",
+            .brace_open => "{",
+            .brace_close => "}",
+            .paren_open => "(",
+            .paren_close => ")",
+            .string_open => "[[",
+            .string_close => "]]",
+            .underscore => "_",
+            .when, .from, .call, .goto, .not, .@"and", .@"or" => |keyword| @tagName(keyword),
+            else => |other| return try writer.print("{}", .{other}),
+        }});
+    }
 };
 
 type: Type,
@@ -43,3 +60,5 @@ pub fn lexeme(self: Token, content: []const u8) []const u8 {
 }
 
 const Cursor = @import("Cursor.zig");
+
+const std = @import("std");
