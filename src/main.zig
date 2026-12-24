@@ -135,7 +135,13 @@ fn machine(init: Init) !void {
         \\    yellow [[Yellow]],
         \\    green [[Green]],
         \\  },
-        \\  actions {},
+        \\  actions {
+        \\    has_pedestrian [[hasPedestrian()]]
+        \\  },
+        \\  guards {
+        \\    accelerate [[accelarate()]],
+        \\    harsh_stop [[harhsStop()]],
+        \\  },
         \\  states {
         \\    running from [[running.hsml]],
         \\    pausing,
@@ -179,7 +185,7 @@ fn machine(init: Init) !void {
         .nodes = tree.nodes.items,
     });
 
-    const root = sm.states[0];
+    const root = sm.states[sm.root];
     std.debug.print("{f}\n", .{root.formatter(sm.states, 0)});
 }
 

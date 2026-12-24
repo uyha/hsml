@@ -1,5 +1,6 @@
 const Machine = @This();
 
+root: usize,
 states: []const State,
 
 pub const Parsed = struct {
@@ -17,13 +18,15 @@ pub fn init(arena: Allocator, parsed: Parsed) Error!Machine {
     var walker: Walker = try .init(parsed);
     defer walker.deinit(arena);
 
-    try walker.walk(arena);
+    const root = try walker.walk(arena);
 
-    return .{ .states = try walker.states.toOwnedSlice(arena) };
+    return .{
+        .root = root,
+        .states = try walker.states.toOwnedSlice(arena),
+    };
 }
 
 const Walker = struct {
-    // Fields of the parsed structure
     content: []const u8,
     tokens: []const Token,
 
@@ -49,8 +52,8 @@ const Walker = struct {
         self.states.deinit(gpa);
     }
 
-    fn walk(self: *Walker, gpa: Allocator) Error!void {
-        _ = self.getState(gpa, self.root) catch |e| return switch (e) {
+    fn walk(self: *Walker, gpa: Allocator) Error!usize {
+        return self.getState(gpa, self.root) catch |e| return switch (e) {
             error.MissingNode => error.MissingRootState,
             else => e,
         };
@@ -103,39 +106,37 @@ const Walker = struct {
         };
     }
     fn getStateFull(self: *Walker, gpa: Allocator, full: Tree.Many) Error!usize {
-        const index = try self.addState(gpa, .full(
-            try self.getIdentifier(full.name),
-        ));
+        var states: std.ArrayList(usize) = .empty;
+        var transitions: std.ArrayList(Transition) = .empty;
+        var events: std.ArrayList(Event) = .empty;
+        var actions: std.ArrayList(Action) = .empty;
+        var guards: std.ArrayList(Guard) = .empty;
 
         for (full.items.items) |item| switch (self.nodes[item]) {
-            .events => |events| {
-                const result = try self.getEvents(gpa, events);
-                const state = &self.states.items[index].body.full;
-
-                state.events = result;
-            },
-            .states => |states| {
-                // Getting the result and assigning it needs to be done separately since
-                // `.getStates` can relocate `.states` which makes the assignment assigns
-                // to a stale value
-                const result = try self.getStates(gpa, states);
-                const state = &self.states.items[index].body.full;
-
-                state.states = result;
-            },
-            .transitions => |transitions| {
-                const result = try self.getTransitions(gpa, transitions);
-                const state = &self.states.items[index].body.full;
-
-                state.transitions = result;
-            },
-            .actions => {},
+            .events => |many| events = try self.getDecls(gpa, Event, many),
+            .states => |many| states = try self.getStates(gpa, many),
+            .transitions => |many| transitions = try self.getTransitions(gpa, many),
+            .actions => |many| actions = try self.getDecls(gpa, Action, many),
+            .guards => |many| guards = try self.getDecls(gpa, Guard, many),
             else => |node| unexpected(node),
         };
 
-        return index;
+        return try self.addState(gpa, .full(
+            try self.getIdentifier(full.name),
+            .{
+                .states = try states.toOwnedSlice(gpa),
+                .events = try events.toOwnedSlice(gpa),
+                .transitions = try transitions.toOwnedSlice(gpa),
+                .guards = try guards.toOwnedSlice(gpa),
+                .actions = try actions.toOwnedSlice(gpa),
+            },
+        ));
     }
-    fn getStates(self: *Walker, gpa: Allocator, states: Tree.Many) Error!std.ArrayList(usize) {
+    fn getStates(
+        self: *Walker,
+        gpa: Allocator,
+        states: Tree.Many,
+    ) Error!std.ArrayList(usize) {
         var result: std.ArrayList(usize) = .empty;
 
         for (states.items.items) |item| switch (self.nodes[item]) {
@@ -146,30 +147,40 @@ const Walker = struct {
         return result;
     }
 
-    fn getEvents(self: *const Walker, gpa: Allocator, events: Tree.Many) Error!std.ArrayList(Event) {
-        var result: std.ArrayList(Event) = .empty;
+    fn getDecls(
+        self: *const Walker,
+        gpa: Allocator,
+        T: type,
+        events: Tree.Many,
+    ) Error!std.ArrayList(T) {
+        var result: std.ArrayList(T) = .empty;
 
         for (events.items.items) |event| switch (self.nodes[event]) {
-            .map => |map| try result.append(gpa, try self.getEvent(gpa, map)),
+            .map => |map| try result.append(gpa, try self.getDecl(gpa, T, map)),
             else => |node| unexpected(node),
         };
 
         return result;
     }
-    fn getEvent(self: *const Walker, gpa: Allocator, map: Tree.Map) Error!Event {
+    fn getDecl(self: *const Walker, gpa: Allocator, T: type, map: Tree.Map) Error!T {
         return switch (map) {
-            .bare => |bare| self.getEventBare(bare),
-            .lang => |lang| self.getEventLang(gpa, lang),
+            .bare => |bare| self.getDeclBare(T, bare),
+            .lang => |lang| self.getDeclLanguage(gpa, T, lang),
         };
     }
-    fn getEventBare(self: *const Walker, index: usize) Error!Event {
+    fn getDeclBare(self: *const Walker, T: type, index: usize) Error!T {
         const bare: Tree.Bare = try self.at(index, .bare);
         return .bare(
             try self.getIdentifier(bare.name),
             try self.getString(bare.string),
         );
     }
-    fn getEventLang(self: *const Walker, gpa: Allocator, lang: Tree.Many) Error!Event {
+    fn getDeclLanguage(
+        self: *const Walker,
+        gpa: Allocator,
+        T: type,
+        lang: Tree.Many,
+    ) Error!T {
         var language: Event.Language = .empty;
 
         for (lang.items.items) |item| switch (self.nodes[item]) {
@@ -261,38 +272,49 @@ const Walker = struct {
     }
 };
 
-pub const Action = struct {};
-pub const Event = struct {
-    name: []const u8,
-    body: Body,
+fn Declaration(tag: anytype) type {
+    return struct {
+        name: []const u8,
+        body: Body,
 
-    pub const Body = union(enum) { bare: []const u8, language: Language };
-    pub const Language = std.StringArrayHashMapUnmanaged([]const u8);
-
-    pub fn bare(name: []const u8, content: []const u8) Event {
-        return .{ .name = name, .body = .{ .bare = content } };
-    }
-    pub fn language(name: []const u8, body: Language) Event {
-        return .{ .name = name, .body = .{ .language = body } };
-    }
-
-    pub fn format(self: *const Event, writer: *std.Io.Writer) std.Io.Writer.Error!void {
-        switch (self.body) {
-            .bare => |value| try writer.print("{s} [[{s}]]", .{ self.name, value }),
-            .language => |value| {
-                var iter = value.iterator();
-
-                try writer.print("{s}:", .{self.name});
-                while (iter.next()) |item| {
-                    try writer.print("\n    {s} [[{s}]]", .{
-                        item.key_ptr.*,
-                        item.value_ptr.*,
-                    });
-                }
-            },
+        comptime {
+            _ = tag;
         }
-    }
-};
+
+        pub const Self = @This();
+        pub const Body = union(enum) { bare: []const u8, language: Language };
+        pub const Language = std.StringArrayHashMapUnmanaged([]const u8);
+
+        pub fn bare(name: []const u8, body: []const u8) Self {
+            return .{ .name = name, .body = .{ .bare = body } };
+        }
+        pub fn language(name: []const u8, body: Language) Self {
+            return .{ .name = name, .body = .{ .language = body } };
+        }
+
+        pub fn format(self: *const Self, writer: *std.Io.Writer) std.Io.Writer.Error!void {
+            switch (self.body) {
+                .bare => |value| try writer.print("{s} [[{s}]]", .{ self.name, value }),
+                .language => |value| {
+                    var iter = value.iterator();
+
+                    try writer.print("{s}:", .{self.name});
+                    while (iter.next()) |item| {
+                        try writer.print("\n    {s} [[{s}]]", .{
+                            item.key_ptr.*,
+                            item.value_ptr.*,
+                        });
+                    }
+                },
+            }
+        }
+    };
+}
+
+pub const Action = Declaration("action");
+pub const Guard = Declaration("guard");
+pub const Event = Declaration("event");
+
 pub const State = struct {
     name: []const u8,
     body: Body,
@@ -300,22 +322,11 @@ pub const State = struct {
     pub fn bare(name: []const u8) State {
         return .{ .name = name, .body = .bare };
     }
-    pub fn import(name: []const u8, source: []const u8) State {
-        return .{ .name = name, .body = .{ .import = source } };
+    pub fn import(name: []const u8, body: []const u8) State {
+        return .{ .name = name, .body = .{ .import = body } };
     }
-    pub fn full(name: []const u8) State {
-        return .{
-            .name = name,
-            .body = .{
-                .full = .{
-                    .states = .empty,
-                    .events = .empty,
-                    .guards = .empty,
-                    .actions = .empty,
-                    .transitions = .empty,
-                },
-            },
-        };
+    pub fn full(name: []const u8, body: Full) State {
+        return .{ .name = name, .body = .{ .full = body } };
     }
 
     pub fn formatter(self: *const State, states: []const State, indent: usize) Formatter {
@@ -349,7 +360,7 @@ pub const State = struct {
                         try printIndent(writer, self.indent + 1);
                         try writer.print("states {{\n", .{});
 
-                        for (value.states.items) |state| {
+                        for (value.states) |state| {
                             try writer.print("{f}\n", .{
                                 self.states[state].formatter(self.states, self.indent + 2),
                             });
@@ -359,24 +370,26 @@ pub const State = struct {
                         try writer.print("}}\n", .{});
                     }
 
-                    if (value.events.items.len > 0) {
-                        try printIndent(writer, self.indent + 1);
-                        try writer.print("events {{\n", .{});
+                    inline for (.{ "events", "guards", "actions" }) |decls| {
+                        if (@field(value, decls).len > 0) {
+                            try printIndent(writer, self.indent + 1);
+                            try writer.print("{s} {{\n", .{decls});
 
-                        for (value.events.items) |event| {
-                            for (0..self.indent + 2) |_| try writer.print("  ", .{});
-                            try writer.print("{f}\n", .{event});
+                            for (@field(value, decls)) |decl| {
+                                for (0..self.indent + 2) |_| try writer.print("  ", .{});
+                                try writer.print("{f}\n", .{decl});
+                            }
+
+                            try printIndent(writer, self.indent + 1);
+                            try writer.print("}}\n", .{});
                         }
-
-                        try printIndent(writer, self.indent + 1);
-                        try writer.print("}}\n", .{});
                     }
 
-                    if (value.transitions.items.len > 0) {
+                    if (value.transitions.len > 0) {
                         try printIndent(writer, self.indent + 1);
                         try writer.print("transitions {{\n", .{});
 
-                        for (value.transitions.items) |event| {
+                        for (value.transitions) |event| {
                             for (0..self.indent + 2) |_| try writer.print("  ", .{});
                             try writer.print("{f}\n", .{event});
                         }
@@ -397,11 +410,11 @@ pub const State = struct {
     };
 
     pub const Full = struct {
-        states: std.ArrayList(usize),
-        events: std.ArrayList(Event),
-        guards: std.ArrayList(void),
-        actions: std.ArrayList(void),
-        transitions: std.ArrayList(Transition),
+        states: []const usize,
+        events: []const Event,
+        guards: []const Guard,
+        actions: []const Action,
+        transitions: []const Transition,
     };
     pub const Body = union(enum) {
         bare: void,
@@ -409,6 +422,7 @@ pub const State = struct {
         full: Full,
     };
 };
+
 pub const Transition = struct {
     start: bool,
     from: Transition.State,
