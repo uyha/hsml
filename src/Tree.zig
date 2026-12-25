@@ -31,7 +31,7 @@ pub const Node = union(enum) {
     state: State,
 
     bind: Bind,
-    map: Map,
+    decl: Decl,
 
     states: Many,
 
@@ -81,9 +81,10 @@ pub const Bind = struct {
     name: usize,
     string: usize,
 };
-pub const Map = union(enum) {
+pub const Decl = union(enum) {
+    bare: usize,
     bind: usize,
-    entries: Many,
+    block: Many,
 };
 
 pub const Many = struct {
@@ -237,11 +238,11 @@ const Parser = struct {
     }
     fn component(self: *Parser) Error!?usize {
         const matches = &.{
-            .{ .tag = .resources, .child = map },
+            .{ .tag = .resources, .child = decl },
             .{ .tag = .states, .child = state },
-            .{ .tag = .events, .child = map },
-            .{ .tag = .guards, .child = map },
-            .{ .tag = .actions, .child = map },
+            .{ .tag = .events, .child = decl },
+            .{ .tag = .guards, .child = decl },
+            .{ .tag = .actions, .child = decl },
             .{ .tag = .transitions, .child = transition },
         };
         const config: ManyConfig = .{
@@ -366,6 +367,35 @@ const Parser = struct {
             .name = try self.tokenOrMissing(.identifier),
         } });
     }
+
+    fn decl(self: *Parser) Error!?usize {
+        if (try self.bare()) |index| {
+            return try self.append(.{ .decl = .{ .bare = index } });
+        }
+        if (try self.bind()) |index| {
+            return try self.append(.{ .decl = .{ .bind = index } });
+        }
+
+        const name = try self.identifier() orelse return null;
+        const result = try self.many(
+            .{ .open = .brace_open, .close = .brace_close, .seperator = .comma },
+            bind,
+        );
+        return try self.append(.{ .decl = .{ .block = result.of(name) } });
+    }
+    fn bare(self: *Parser) Error!?usize {
+        const current = self.currentToken();
+        if (current.type != .identifier) return null;
+
+        if (self.peek()) |next| {
+            if (next.type == .comma or next.type == .brace_close) {
+                return try self.identifier();
+            }
+            return null;
+        } else {
+            return try self.identifier();
+        }
+    }
     fn bind(self: *Parser) Error!?usize {
         const current = self.currentToken();
         const next = self.peek() orelse return null;
@@ -378,18 +408,6 @@ const Parser = struct {
             .name = try self.identifier() orelse unreachable,
             .string = try self.string() orelse unreachable,
         } });
-    }
-    fn map(self: *Parser) Error!?usize {
-        if (try self.bind()) |index| {
-            return try self.append(.{ .map = .{ .bind = index } });
-        }
-
-        const name = try self.identifier() orelse return null;
-        const result = try self.many(
-            .{ .open = .brace_open, .close = .brace_close, .seperator = .comma },
-            bind,
-        );
-        return try self.append(.{ .map = .{ .entries = result.of(name) } });
     }
 };
 
@@ -425,7 +443,7 @@ const Formatter = struct {
                 .transition_to,
                 .string,
                 .bind,
-                .map,
+                .decl,
                 .events,
                 .actions,
                 .guards,

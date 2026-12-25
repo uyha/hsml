@@ -131,9 +131,7 @@ fn machine(init: Init) !void {
         \\      zig [[Speed]],
         \\      cpp [[Speed]]
         \\    },
-        \\    red [[Red]],
-        \\    yellow [[Yellow]],
-        \\    green [[Green]],
+        \\    red, yellow, green,
         \\  },
         \\  actions {
         \\    has_pedestrian [[hasPedestrian()]]
@@ -147,7 +145,7 @@ fn machine(init: Init) !void {
         \\    pausing,
         \\    accelerating,
         \\    stopping {
-        \\      events { police [[Police]] },
+        \\      events { police },
         \\      states { chilling, resting from [[resting.hsml]] }
         \\    },
         \\  },
@@ -171,14 +169,11 @@ fn machine(init: Init) !void {
     );
     const scanner: Scanner = try .scan(arena, &reader);
 
-    const content = scanner.content.items;
-    const tokens = scanner.tokens.items;
-
-    const tree: Tree = try .parse(arena, content, tokens);
+    const tree: Tree = try .parse(arena, scanner.content, scanner.tokens);
 
     const sm: Machine = try .init(arena, .{
-        .content = content,
-        .tokens = tokens,
+        .content = scanner.content,
+        .tokens = scanner.tokens,
 
         .root = tree.root,
         .eof = tree.eof,

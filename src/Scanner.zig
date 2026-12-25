@@ -2,18 +2,21 @@ const Scanner = @This();
 
 pub const Error = Allocator.Error || error{ReadFailed};
 
-content: std.ArrayList(u8) = .empty,
-tokens: std.ArrayList(Token) = .empty,
-
-pub fn deinit(self: *Scanner, gpa: Allocator) void {
-    self.content.deinit(gpa);
-    self.tokens.deinit(gpa);
-}
+content: []const u8,
+tokens: []const Token,
 
 pub fn scan(gpa: Allocator, reader: *Io.Reader) Error!Scanner {
-    var scanner: Scanner = .{};
-    try State.scan(gpa, reader, &scanner.content, &scanner.tokens);
-    return scanner;
+    var content: std.ArrayList(u8) = .empty;
+    var tokens: std.ArrayList(Token) = .empty;
+    try State.scan(gpa, reader, &content, &tokens);
+    return .{
+        .content = try content.toOwnedSlice(gpa),
+        .tokens = try tokens.toOwnedSlice(gpa),
+    };
+}
+pub fn deinit(self: *const Scanner, gpa: Allocator) void {
+    gpa.free(self.content);
+    gpa.free(self.tokens);
 }
 
 const State = struct {

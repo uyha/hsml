@@ -156,17 +156,21 @@ const Walker = struct {
         var result: std.ArrayList(T) = .empty;
 
         for (events.items) |event| switch (self.nodes[event]) {
-            .map => |map| try result.append(gpa, try self.getDecl(gpa, T, map)),
+            .decl => |decl| try result.append(gpa, try self.getDecl(gpa, T, decl)),
             else => |node| unexpected(node),
         };
 
         return result;
     }
-    fn getDecl(self: *const Walker, gpa: Allocator, T: type, map: Tree.Map) Error!T {
-        return switch (map) {
+    fn getDecl(self: *const Walker, gpa: Allocator, T: type, decl: Tree.Decl) Error!T {
+        return switch (decl) {
+            .bare => |bare| self.getDeclBare(T, bare),
             .bind => |bind| self.getDeclBind(T, bind),
-            .entries => |lang| self.getDeclLanguage(gpa, T, lang),
+            .block => |lang| self.getDeclBlock(gpa, T, lang),
         };
+    }
+    fn getDeclBare(self: *const Walker, T: type, index: usize) Error!T {
+        return .{ .name = try self.getIdentifier(index), .body = .bare };
     }
     fn getDeclBind(self: *const Walker, T: type, index: usize) Error!T {
         const bind: Tree.Bind = try self.at(index, .bind);
@@ -175,7 +179,7 @@ const Walker = struct {
             try self.getString(bind.string),
         );
     }
-    fn getDeclLanguage(
+    fn getDeclBlock(
         self: *const Walker,
         gpa: Allocator,
         T: type,
@@ -282,7 +286,7 @@ fn Declaration(tag: anytype) type {
         }
 
         pub const Self = @This();
-        pub const Body = union(enum) { bind: []const u8, language: Language };
+        pub const Body = union(enum) { bare, bind: []const u8, language: Language };
         pub const Language = std.StringArrayHashMapUnmanaged([]const u8);
 
         pub fn bind(name: []const u8, body: []const u8) Self {
@@ -294,6 +298,7 @@ fn Declaration(tag: anytype) type {
 
         pub fn format(self: *const Self, writer: *std.Io.Writer) std.Io.Writer.Error!void {
             switch (self.body) {
+                .bare => try writer.print("{s}", .{self.name}),
                 .bind => |value| try writer.print("{s} [[{s}]]", .{ self.name, value }),
                 .language => |value| {
                     var iter = value.iterator();
