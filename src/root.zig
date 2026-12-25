@@ -1,15 +1,13 @@
-pub const Token = @import("Token.zig");
-pub const Scanner = @import("Scanner.zig");
-pub const Tree = @import("Tree.zig");
+pub const Cursor = @import("Cursor.zig");
 pub const Machine = @import("Machine.zig");
+pub const Scanner = @import("Scanner.zig");
+pub const Token = @import("Token.zig");
+pub const Tree = @import("Tree.zig");
 
 test {
-    _ = Token;
-    _ = Scanner;
-    _ = Tree;
+    _ = Cursor;
     _ = Machine;
+    _ = Scanner;
+    _ = Token;
+    _ = Tree;
 }
-
-const std = @import("std");
-const Allocator = std.mem.Allocator;
-const Io = std.Io;
