@@ -14,7 +14,7 @@ pub const Parsed = struct {
 
 pub const Error = Allocator.Error || error{ MissingRootState, MissingNode };
 
-pub fn init(arena: Allocator, parsed: Parsed) Error!Machine {
+pub fn walk(arena: Allocator, parsed: Parsed) Error!Machine {
     var walker: Walker = try .init(parsed);
     defer walker.deinit(arena);
 

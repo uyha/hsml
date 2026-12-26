@@ -49,7 +49,8 @@ fn machine(init: Init) !void {
     );
 
     var start: std.Io.Timestamp = .now(init.io, .awake);
-    const scanner: hsml.Scanner = try .scan(arena, &reader);
+    const scanner: hsml.Scanner = try .scan(init.gpa, &reader);
+    defer scanner.deinit(init.gpa);
     std.debug.print("Scanning took {f}\n", .{start.untilNow(init.io, .awake)});
 
     start = .now(init.io, .awake);
@@ -57,7 +58,7 @@ fn machine(init: Init) !void {
     std.debug.print("Parsing took {f}\n", .{start.untilNow(init.io, .awake)});
 
     start = .now(init.io, .awake);
-    const sm: hsml.Machine = try .init(arena, .{
+    const sm: hsml.Machine = try .walk(arena, .{
         .content = scanner.content,
         .tokens = scanner.tokens,
 
