@@ -43,7 +43,14 @@ pub const Type = enum {
             .string_open => "[[",
             .string_close => "]]",
             .underscore => "_",
-            .when, .from, .call, .goto, .not, .@"and", .@"or" => |keyword| @tagName(keyword),
+            .when,
+            .from,
+            .call,
+            .goto,
+            .not,
+            .@"and",
+            .@"or",
+            => |keyword| @tagName(keyword),
             else => |other| return try writer.print("{}", .{other}),
         }});
     }

@@ -34,7 +34,6 @@ pub const Node = union(enum) {
     decl: Decl,
 
     states: Many,
-
     resources: Many,
     events: Many,
     guards: Many,
