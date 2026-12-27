@@ -26,6 +26,22 @@ pub fn walk(arena: Allocator, parsed: Parsed) Error!Machine {
     };
 }
 
+pub fn regions(
+    self: *const Machine,
+    gpa: Allocator,
+) Allocator.Error![]const Transition.State {
+    var result: std.ArrayList(Transition.State) = .empty;
+
+    switch (self.states[self.root].body) {
+        .full => |full| for (full.transitions) |tran| {
+            if (tran.start) try result.append(gpa, tran.from);
+        },
+        else => {},
+    }
+
+    return result.toOwnedSlice(gpa);
+}
+
 const Walker = struct {
     content: []const u8,
     tokens: []const Token,
@@ -324,6 +340,19 @@ pub const State = struct {
     name: []const u8,
     body: Body,
 
+    pub const Full = struct {
+        states: []const usize,
+        events: []const Event,
+        guards: []const Guard,
+        actions: []const Action,
+        transitions: []const Transition,
+    };
+    pub const Body = union(enum) {
+        bare: void,
+        import: []const u8,
+        full: Full,
+    };
+
     pub fn bare(name: []const u8) State {
         return .{ .name = name, .body = .bare };
     }
@@ -412,19 +441,6 @@ pub const State = struct {
         fn printIndent(writer: *std.Io.Writer, indent: usize) std.Io.Writer.Error!void {
             for (0..indent) |_| try writer.print("  ", .{});
         }
-    };
-
-    pub const Full = struct {
-        states: []const usize,
-        events: []const Event,
-        guards: []const Guard,
-        actions: []const Action,
-        transitions: []const Transition,
-    };
-    pub const Body = union(enum) {
-        bare: void,
-        import: []const u8,
-        full: Full,
     };
 };
 

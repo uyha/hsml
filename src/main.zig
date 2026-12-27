@@ -1,49 +1,19 @@
 pub fn main(init: Init) !void {
-    try machine(init);
+    try generate(init);
 }
 
-fn machine(init: Init) !void {
+fn generate(init: Init) !void {
     const arena = init.arena.allocator();
     var reader: std.Io.Reader = .fixed(
         \\simple {
-        \\  events {
-        \\    speed {
-        \\      zig [[Speed]],
-        \\      cpp [[Speed]]
-        \\    },
-        \\    red, yellow, green,
-        \\  },
-        \\  actions {
-        \\    has_pedestrian [[hasPedestrian()]]
-        \\  },
-        \\  guards {
-        \\    accelerate [[accelarate()]],
-        \\    harsh_stop [[harhsStop()]],
-        \\  },
-        \\  states {
-        \\    running from [[running.hsml]],
-        \\    pausing,
-        \\    accelerating,
-        \\    stopping {
-        \\      events { police },
-        \\      states { chilling, resting from [[resting.hsml]] }
-        \\    },
-        \\  },
+        \\  events { speed, red, yellow, green },
+        \\  states { pausing, accelerating },
         \\  transitions {
-        \\    *(pausing, _) when (has_pedestrian, has_pedestrian)
-        \\                  call (accelerate, accelerate)
-        \\                  goto accelerating,
+        \\    *(pausing, _) goto accelerating,
         \\
-        \\     (running, red) call (harsh_stop)
-        \\                    goto pausing,
-        \\     (running, yellow) call (soft_stop)
-        \\                       goto pausing,
-        \\     (running, green) when (has_pedestrian)
-        \\                      call (harsh_stop)
-        \\                      goto pausing,
+        \\     (accelerating, red) goto pausing,
         \\
-        \\     (_, speed) when (stable_speed)
-        \\                goto running,
+        \\     (_, speed) goto running,
         \\  },
         \\}
     );
@@ -58,7 +28,7 @@ fn machine(init: Init) !void {
     std.debug.print("Parsing took {f}\n", .{start.untilNow(init.io, .awake)});
 
     start = .now(init.io, .awake);
-    const sm: hsml.Machine = try .walk(arena, .{
+    const machine: hsml.Machine = try .walk(arena, .{
         .content = scanner.content,
         .tokens = scanner.tokens,
 
@@ -67,8 +37,101 @@ fn machine(init: Init) !void {
         .nodes = tree.nodes,
     });
     std.debug.print("Walking took {f}\n", .{start.untilNow(init.io, .awake)});
+    std.debug.print("\n", .{});
 
-    std.debug.print("\nState machine:\n{f}\n", .{sm.states[sm.root].formatter(sm.states, 0)});
+    var buffer: [1024]u8 = undefined;
+    var stdout = std.Io.File.stdout();
+    var stdout_writer = stdout.writer(init.io, &buffer);
+    const writer: *std.Io.Writer = &stdout_writer.interface;
+
+    start = .now(init.io, .awake);
+    const regions = try machine.regions(init.gpa);
+    defer init.gpa.free(regions);
+
+    try writer.print("regions: [{}]State = .{{\n", .{regions.len});
+    for (regions) |region| {
+        switch (region) {
+            .any => @panic("_ cannot be a start state"),
+            .named => |named| try writer.print(
+                \\    {s}
+                \\
+            , .{named}),
+        }
+    }
+    try writer.print(
+        \\}}
+        \\
+    , .{});
+
+    try writer.print(
+        \\
+        \\const Machine = @This();
+        \\
+        \\
+    , .{});
+
+    try writer.print(
+        \\pub const State = enum {{
+        \\
+    , .{});
+    for (machine.states) |state| {
+        try writer.print(
+            \\    {s},
+            \\
+        , .{state.name});
+    }
+    try writer.print(
+        \\}}
+        \\
+        \\
+    , .{});
+
+    const root = machine.states[machine.root];
+    if (root.body == .full) {
+        const full = root.body.full;
+
+        try writer.print("pub const Event = enum {{\n", .{});
+        for (full.events) |event| {
+            try writer.print("    {s},\n", .{event.name});
+        }
+        try writer.print(
+            \\}}
+            \\
+            \\
+        , .{});
+
+        try writer.print(
+            \\pub fn process(self: *Machine, event: Event) void {{
+            \\    for (0..{}) |i| {{
+            \\        switch(self.regions[i]) {{
+            \\
+        , .{regions.len});
+        for (full.transitions) |tran| {
+            switch (tran.from) {
+                .named => |named| {
+                    try writer.print(
+                        \\            .{s} => {{
+                        \\
+                    , .{named});
+
+                    try writer.print(
+                        \\            }},
+                        \\
+                    , .{});
+                },
+                .any => {},
+            }
+        }
+        try writer.print(
+            \\        }}
+            \\    }}
+            \\}}
+            \\
+        , .{});
+    }
+    try writer.flush();
+
+    std.debug.print("Generate took {f}\n", .{start.untilNow(init.io, .awake)});
 }
 
 const hsml = @import("hsml");
