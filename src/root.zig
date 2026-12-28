@@ -5,6 +5,8 @@ pub const Token = @import("Token.zig");
 pub const Tree = @import("Tree.zig");
 pub const Ir = @import("Ir.zig");
 
+pub const gen = @import("gen.zig");
+
 test {
     _ = Cursor;
     _ = Machine;

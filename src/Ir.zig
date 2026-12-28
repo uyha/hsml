@@ -5,17 +5,18 @@ nodes: []const Node,
 
 const Ir = @This();
 
-pub fn init(
+pub fn analyze(
     gpa: Allocator,
     root: usize,
     states: []const Machine.State,
 ) Allocator.Error!Ir {
-    return .{
-        .regions = try getRegions(gpa, states[root], states),
-        .states = try getStates(gpa, states[root], states),
-        .events = try getEvents(gpa, states[root], states),
-        .nodes = try getNodes(gpa, states[root], states),
+    var analyzer: Analyzer = .{
+        .root = root,
+        .states = states,
     };
+    try analyzer.analyze(gpa);
+
+    return try analyzer.toIr(gpa);
 }
 pub fn deinit(self: Ir, gpa: Allocator) void {
     gpa.free(self.regions);
@@ -24,6 +25,9 @@ pub fn deinit(self: Ir, gpa: Allocator) void {
 
     for (self.nodes) |*node| {
         for (node.edges) |*edge| {
+            for (edge.cases) |*case| {
+                gpa.free(case.calls);
+            }
             gpa.free(edge.cases);
         }
         gpa.free(node.edges);
@@ -31,131 +35,180 @@ pub fn deinit(self: Ir, gpa: Allocator) void {
     gpa.free(self.nodes);
 }
 
-fn getRegions(
-    gpa: Allocator,
-    state: Machine.State,
-    _: []const Machine.State,
-) Allocator.Error![]const []const u8 {
-    var regions: std.ArrayList([]const u8) = .empty;
-
-    switch (state.body) {
-        .full => |full| for (full.transitions) |tran| {
-            if (tran.start) try regions.append(gpa, tran.from.named);
-        },
-        else => {},
-    }
-
-    return try regions.toOwnedSlice(gpa);
-}
-
-fn getStates(
-    gpa: Allocator,
-    root: Machine.State,
+const Analyzer = struct {
+    root: usize,
     states: []const Machine.State,
-) Allocator.Error![]const []const u8 {
-    var result: std.ArrayList([]const u8) = .empty;
 
-    try getStatesRecursive(gpa, &result, root, states);
+    out: struct {
+        regions: std.ArrayList([]const u8),
+        states: std.ArrayList([]const u8),
+        events: std.ArrayList([]const u8),
+        nodes: std.ArrayList(Analyzer.Node),
+    } = .{
+        .regions = .empty,
+        .states = .empty,
+        .events = .empty,
+        .nodes = .empty,
+    },
 
-    return try result.toOwnedSlice(gpa);
-}
-fn getStatesRecursive(
-    gpa: Allocator,
-    output: *std.ArrayList([]const u8),
-    state: Machine.State,
-    states: []const Machine.State,
-) Allocator.Error!void {
-    switch (state.body) {
-        .bare, .import => try output.append(gpa, state.name),
-        .full => |full| {
-            try output.append(gpa, state.name);
-            for (full.states) |s| try getStatesRecursive(gpa, output, states[s], states);
-        },
-    }
-}
+    fn toIr(self: *Analyzer, gpa: Allocator) Allocator.Error!Ir {
+        defer self.out.nodes.deinit(gpa);
 
-fn getEvents(
-    gpa: Allocator,
-    state: Machine.State,
-    _: []const Machine.State,
-) Allocator.Error![]const []const u8 {
-    var result: std.ArrayList([]const u8) = .empty;
+        var nodes: std.ArrayList(Ir.Node) = try .initCapacity(
+            gpa,
+            self.out.nodes.items.len,
+        );
 
-    if (state.body == .full) for (state.body.full.events) |event| {
-        try result.append(gpa, event.name);
-    };
+        for (self.out.nodes.items) |*node| {
+            nodes.appendAssumeCapacity(try node.node(gpa));
+        }
 
-    return try result.toOwnedSlice(gpa);
-}
-
-fn getNodes(
-    gpa: Allocator,
-    state: Machine.State,
-    _: []const Machine.State,
-) Allocator.Error![]const Node {
-    var nodes: std.ArrayList(ProNode) = .empty;
-    defer nodes.deinit(gpa);
-
-    if (state.body == .full) try getNodesFull(
-        gpa,
-        &nodes,
-        state.body.full.transitions,
-    );
-
-    var result: std.ArrayList(Node) = try .initCapacity(gpa, nodes.items.len);
-    for (nodes.items) |*node| {
-        result.appendAssumeCapacity(try node.node(gpa));
+        return .{
+            .regions = try self.out.regions.toOwnedSlice(gpa),
+            .states = try self.out.states.toOwnedSlice(gpa),
+            .events = try self.out.events.toOwnedSlice(gpa),
+            .nodes = try nodes.toOwnedSlice(gpa),
+        };
     }
 
-    return try result.toOwnedSlice(gpa);
-}
-fn getNodesFull(
-    gpa: Allocator,
-    output: *std.ArrayList(ProNode),
-    transitions: []const Machine.Transition,
-) Allocator.Error!void {
-    for (transitions) |t| {
-        const node: *ProNode = switch (t.from) {
-            .any => @panic("TODO"),
-            .named => |from| for (output.items) |*node| switch (node.state) {
-                .any => @panic("TODO"),
-                .named => |name| if (std.mem.eql(u8, from, name)) break node,
-            } else node: {
-                const node: *ProNode = try output.addOne(gpa);
-                node.* = .{
-                    .state = .{ .named = from },
-                    .edges = .empty,
-                };
-                break :node node;
-            },
-        };
-        const edge: *ProEdge = switch (t.event) {
-            .any => @panic("TODO"),
-            .named => |event| for (node.edges.items) |*edge| switch (edge.event) {
-                .any => @panic("TODO"),
-                .named => |name| if (std.mem.eql(u8, event, name)) break edge,
-            } else edge: {
-                const edge: *ProEdge = try node.edges.addOne(gpa);
-                edge.* = .{
-                    .event = .{ .named = event },
-                    .cases = .empty,
-                };
-                break :edge edge;
-            },
-        };
-        if (t.to) |to| {
-            try edge.cases.append(gpa, .{
-                .guard = {},
-                .calls = {},
-                .target = to,
-            });
+    fn analyze(self: *Analyzer, gpa: Allocator) Allocator.Error!void {
+        if (self.states[self.root].body != .full) {
+            return;
+        }
+        try self.addRegions(gpa);
+        try self.addStates(gpa, self.states[self.root]);
+        try self.addEvents(gpa);
+        try self.addNodes(gpa);
+    }
+
+    fn addRegions(self: *Analyzer, gpa: Allocator) Allocator.Error!void {
+        for (self.states[self.root].body.full.transitions) |tran| {
+            if (tran.start) try self.out.regions.append(gpa, tran.from.named);
         }
     }
-}
+    fn addStates(
+        self: *Analyzer,
+        gpa: Allocator,
+        state: Machine.State,
+    ) Allocator.Error!void {
+        switch (state.body) {
+            .bare, .import => try self.out.states.append(gpa, state.name),
+            .full => |full| {
+                try self.out.states.append(gpa, state.name);
+                for (full.states) |s| try self.addStates(gpa, self.states[s]);
+            },
+        }
+    }
+
+    fn addEvents(self: *Analyzer, gpa: Allocator) Allocator.Error!void {
+        for (self.states[self.root].body.full.events) |event| {
+            try self.out.events.append(gpa, event.name);
+        }
+    }
+
+    fn addNodes(self: *Analyzer, gpa: Allocator) Allocator.Error!void {
+        for (self.states[self.root].body.full.transitions) |t| {
+            const node: *Analyzer.Node = switch (t.from) {
+                .any => @panic("TODO"),
+                .named => |from| for (self.out.nodes.items) |*node| switch (node.state) {
+                    .any => @panic("TODO"),
+                    .named => |name| if (std.mem.eql(u8, from, name)) break node,
+                } else node: {
+                    const node: *Analyzer.Node = try self.out.nodes.addOne(gpa);
+                    node.* = .{
+                        .state = .{ .named = from },
+                        .edges = .empty,
+                        .exhausted = false,
+                    };
+                    break :node node;
+                },
+            };
+            const edge: *Analyzer.Edge = switch (t.event) {
+                .any => @panic("TODO"),
+                .named => |event| for (node.edges.items) |*edge| switch (edge.event) {
+                    .any => @panic("TODO"),
+                    .named => |name| if (std.mem.eql(u8, event, name)) break edge,
+                } else edge: {
+                    const edge: *Analyzer.Edge = try node.edges.addOne(gpa);
+                    edge.* = .{
+                        .event = .{ .named = event },
+                        .cases = .empty,
+                    };
+                    break :edge edge;
+                },
+            };
+            var calls: std.ArrayList([]const u8) = .empty;
+            for (t.actions) |iden| {
+                for (self.states[self.root].body.full.actions) |action| {
+                    if (std.mem.eql(u8, iden, action.name)) switch (action.body) {
+                        .bare => {},
+                        .bind => |bind| try calls.append(gpa, std.mem.trim(u8, bind, " \n\t")),
+                        .language => {},
+                    };
+                }
+            }
+            try edge.cases.append(gpa, .{
+                .guard = {},
+                .calls = try calls.toOwnedSlice(gpa),
+                .target = t.to,
+            });
+            node.exhausted = node.edges.items.len == self.out.events.items.len;
+        }
+    }
+
+    const Node = struct {
+        state: @FieldType(Ir.Node, "state"),
+        edges: std.ArrayList(Analyzer.Edge),
+        exhausted: bool,
+
+        pub fn node(
+            self: *Analyzer.Node,
+            gpa: Allocator,
+        ) Allocator.Error!Ir.Node {
+            defer self.edges.deinit(gpa);
+
+            var edges: std.ArrayList(Ir.Edge) = try .initCapacity(
+                gpa,
+                self.edges.items.len,
+            );
+
+            for (self.edges.items) |*edge| {
+                edges.appendAssumeCapacity(try edge.edge(gpa));
+            }
+
+            return .{
+                .state = self.state,
+                .edges = try edges.toOwnedSlice(gpa),
+                .exhausted = self.exhausted,
+            };
+        }
+        pub fn deinit(self: *Analyzer.Node, gpa: Allocator) void {
+            self.edges.deinit(gpa);
+        }
+    };
+    const Edge = struct {
+        event: @FieldType(Ir.Edge, "event"),
+        cases: std.ArrayList(Case),
+
+        pub fn edge(
+            self: *Analyzer.Edge,
+            gpa: Allocator,
+        ) Allocator.Error!Ir.Edge {
+            return .{
+                .event = self.event,
+                .cases = try self.cases.toOwnedSlice(gpa),
+            };
+        }
+        pub fn deinit(self: *Analyzer.Edge, gpa: Allocator) void {
+            self.cases.deinit(gpa);
+        }
+    };
+};
 
 const Node = struct {
     state: union(enum) { any, named: []const u8 },
     edges: []const Edge,
+    exhausted: bool,
 };
 
 const Edge = struct {
@@ -165,45 +218,8 @@ const Edge = struct {
 
 const Case = struct {
     guard: void,
-    calls: void,
+    calls: []const []const u8,
     target: ?[]const u8,
-};
-
-const ProNode = struct {
-    state: @FieldType(Node, "state"),
-    edges: std.ArrayList(ProEdge),
-
-    pub fn node(self: *ProNode, gpa: Allocator) Allocator.Error!Node {
-        defer self.deinit(gpa);
-
-        var edges: std.ArrayList(Edge) = try .initCapacity(gpa, self.edges.items.len);
-
-        for (self.edges.items) |*edge| {
-            edges.appendAssumeCapacity(try edge.edge(gpa));
-        }
-
-        return .{
-            .state = self.state,
-            .edges = try edges.toOwnedSlice(gpa),
-        };
-    }
-    pub fn deinit(self: *ProNode, gpa: Allocator) void {
-        self.edges.deinit(gpa);
-    }
-};
-const ProEdge = struct {
-    event: @FieldType(Edge, "event"),
-    cases: std.ArrayList(Case),
-
-    pub fn edge(self: *ProEdge, gpa: Allocator) Allocator.Error!Edge {
-        return .{
-            .event = self.event,
-            .cases = try self.cases.toOwnedSlice(gpa),
-        };
-    }
-    pub fn deinit(self: *ProEdge, gpa: Allocator) void {
-        self.cases.deinit(gpa);
-    }
 };
 
 const Machine = @import("Machine.zig");

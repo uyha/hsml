@@ -28,6 +28,7 @@ pub fn build(b: *std.Build) void {
     });
     const main_run = b.addRunArtifact(main_exe);
     main_run.addPassthruArgs();
+    main_run.setCwd(b.path("."));
 
     const main_step = b.step("main", "Run main");
     main_step.dependOn(&main_run.step);

@@ -21,6 +21,7 @@ pub fn process(self: *Machine, event: Event) bool {
     inline for (&self.regions) |*region| switch (region.*) {
         .pausing => switch (event) {
             .green => {
+                std.debug.print("{s}\n", .{"Hello World"});
                 region.* = .accelerating;
                 return true;
             },
@@ -35,9 +36,19 @@ pub fn process(self: *Machine, event: Event) bool {
                 region.* = .pausing;
                 return true;
             },
-            else => return false,
+            .green => {
+                region.* = .pausing;
+                return true;
+            },
+            .speed => {
+                region.* = .pausing;
+                return true;
+            },
         },
         else => return false,
     };
     return false;
 }
+
+const std = @import("std");
+
