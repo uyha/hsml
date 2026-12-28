@@ -45,7 +45,10 @@ pub fn generate(ir: Ir, writer: *std.Io.Writer) std.Io.Writer.Error!void {
     , .{});
 
     try writer.print(
-        \\pub fn process(self: *Machine, event: Event) bool {{
+        \\pub fn process(self: *Machine, event: Event) void {{
+        \\    _ = self.processReport(event);
+        \\}}
+        \\pub fn processReport(self: *Machine, event: Event) bool {{
         \\    inline for (&self.regions) |*region| switch (region.*) {{
         \\
     , .{});

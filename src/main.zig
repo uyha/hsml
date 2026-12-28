@@ -1,9 +1,4 @@
 pub fn main(init: Init) !void {
-    _ = &init;
-
-    // var sandbox: @import("sandbox.zig") = .{};
-    // _ = sandbox.process(.green);
-
     try generate(init);
 }
 
@@ -13,14 +8,14 @@ fn generate(init: Init) !void {
         \\simple {
         \\  events { red, yellow, green, speed },
         \\  states { pausing, accelerating },
-        \\  actions { hello [[std.debug.print("{s}\n", .{"Hello World"});]]}
+        \\  actions {
+        \\    hello [[std.debug.print("{s}, World\n", .{"Hello"});]],
+        \\    goodbye [[std.debug.print("{s}, World\n", .{"Goodbye"});]],
+        \\  }
         \\  transitions {
         \\    *(pausing, green) call (hello) goto accelerating,
         \\
-        \\     (accelerating, red) goto pausing,
-        \\     (accelerating, yellow) goto pausing,
-        \\     (accelerating, green) goto pausing,
-        \\     (accelerating, speed) goto pausing,
+        \\     (accelerating, red) call (goodbye) goto pausing,
         \\  },
         \\}
     );
@@ -53,7 +48,7 @@ fn generate(init: Init) !void {
 
     var buffer: [1024]u8 = undefined;
     var cwd = try std.Io.Dir.cwd().openDir(init.io, ".", .{});
-    var file = try cwd.createFile(init.io, "src/sandbox.zig", .{});
+    var file = try cwd.createFile(init.io, "examples/Machine.zig", .{});
     defer file.close(init.io);
     var file_writer = file.writer(init.io, &buffer);
     const writer: *std.Io.Writer = &file_writer.interface;
