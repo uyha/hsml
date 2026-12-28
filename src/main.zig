@@ -45,18 +45,15 @@ fn generate(init: Init) !void {
     const writer: *std.Io.Writer = &stdout_writer.interface;
 
     start = .now(init.io, .awake);
-    const regions = try machine.regions(init.gpa);
-    defer init.gpa.free(regions);
+    const ir: hsml.Ir = try .init(init.gpa, machine.root, machine.states);
+    defer ir.deinit(init.gpa);
 
-    try writer.print("regions: [{}]State = .{{\n", .{regions.len});
-    for (regions) |region| {
-        switch (region) {
-            .any => @panic("_ cannot be a start state"),
-            .named => |named| try writer.print(
-                \\    {s}
-                \\
-            , .{named}),
-        }
+    try writer.print("regions: [{}]State = .{{\n", .{ir.regions.len});
+    for (ir.regions) |region| {
+        try writer.print(
+            \\    {s}
+            \\
+        , .{region});
     }
     try writer.print(
         \\}}
@@ -74,11 +71,11 @@ fn generate(init: Init) !void {
         \\pub const State = enum {{
         \\
     , .{});
-    for (machine.states) |state| {
+    for (ir.states) |state| {
         try writer.print(
             \\    {s},
             \\
-        , .{state.name});
+        , .{state});
     }
     try writer.print(
         \\}}
@@ -91,8 +88,8 @@ fn generate(init: Init) !void {
         const full = root.body.full;
 
         try writer.print("pub const Event = enum {{\n", .{});
-        for (full.events) |event| {
-            try writer.print("    {s},\n", .{event.name});
+        for (ir.events) |event| {
+            try writer.print("    {s},\n", .{event});
         }
         try writer.print(
             \\}}
@@ -105,7 +102,7 @@ fn generate(init: Init) !void {
             \\    for (0..{}) |i| {{
             \\        switch(self.regions[i]) {{
             \\
-        , .{regions.len});
+        , .{ir.regions.len});
         for (full.transitions) |tran| {
             switch (tran.from) {
                 .named => |named| {

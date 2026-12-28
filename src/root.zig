@@ -3,6 +3,7 @@ pub const Machine = @import("Machine.zig");
 pub const Scanner = @import("Scanner.zig");
 pub const Token = @import("Token.zig");
 pub const Tree = @import("Tree.zig");
+pub const Ir = @import("Ir.zig");
 
 test {
     _ = Cursor;
