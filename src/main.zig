@@ -1,4 +1,8 @@
 pub fn main(init: Init) !void {
+    // _ = init;
+    var sandbox: @import("sandbox.zig") = .{};
+    _ = sandbox.process(.green);
+
     try generate(init);
 }
 
@@ -6,14 +10,13 @@ fn generate(init: Init) !void {
     const arena = init.arena.allocator();
     var reader: std.Io.Reader = .fixed(
         \\simple {
-        \\  events { speed, red, yellow, green },
+        \\  events { red, yellow, green, speed },
         \\  states { pausing, accelerating },
         \\  transitions {
-        \\    *(pausing, _) goto accelerating,
+        \\    *(pausing, green) goto accelerating,
         \\
         \\     (accelerating, red) goto pausing,
-        \\
-        \\     (_, speed) goto running,
+        \\     (accelerating, yellow) goto pausing,
         \\  },
         \\}
     );
@@ -37,7 +40,6 @@ fn generate(init: Init) !void {
         .nodes = tree.nodes,
     });
     std.debug.print("Walking took {f}\n", .{start.untilNow(init.io, .awake)});
-    std.debug.print("\n", .{});
 
     var buffer: [1024]u8 = undefined;
     var stdout = std.Io.File.stdout();
@@ -47,16 +49,19 @@ fn generate(init: Init) !void {
     start = .now(init.io, .awake);
     const ir: hsml.Ir = try .init(init.gpa, machine.root, machine.states);
     defer ir.deinit(init.gpa);
+    std.debug.print("Ir took {f}\n", .{start.untilNow(init.io, .awake)});
+    std.debug.print("\n", .{});
 
+    start = .now(init.io, .awake);
     try writer.print("regions: [{}]State = .{{\n", .{ir.regions.len});
     for (ir.regions) |region| {
         try writer.print(
-            \\    {s}
+            \\    .{s},
             \\
         , .{region});
     }
     try writer.print(
-        \\}}
+        \\}},
         \\
     , .{});
 
@@ -78,54 +83,70 @@ fn generate(init: Init) !void {
         , .{state});
     }
     try writer.print(
-        \\}}
+        \\}};
         \\
         \\
     , .{});
 
-    const root = machine.states[machine.root];
-    if (root.body == .full) {
-        const full = root.body.full;
+    try writer.print("pub const Event = enum {{\n", .{});
+    for (ir.events) |event| {
+        try writer.print("    {s},\n", .{event});
+    }
+    try writer.print(
+        \\}};
+        \\
+        \\
+    , .{});
 
-        try writer.print("pub const Event = enum {{\n", .{});
-        for (ir.events) |event| {
-            try writer.print("    {s},\n", .{event});
-        }
-        try writer.print(
-            \\}}
-            \\
-            \\
-        , .{});
+    try writer.print(
+        \\pub fn process(self: *Machine, event: Event) bool {{
+        \\    inline for (&self.regions) |*region| switch (region.*) {{
+        \\
+    , .{});
+    for (ir.nodes) |node| {
+        switch (node.state) {
+            .named => |named| {
+                try writer.print(
+                    \\        .{s} => switch (event) {{
+                    \\
+                , .{named});
 
-        try writer.print(
-            \\pub fn process(self: *Machine, event: Event) void {{
-            \\    for (0..{}) |i| {{
-            \\        switch(self.regions[i]) {{
-            \\
-        , .{ir.regions.len});
-        for (full.transitions) |tran| {
-            switch (tran.from) {
-                .named => |named| {
+                for (node.edges) |edge| {
                     try writer.print(
                         \\            .{s} => {{
                         \\
-                    , .{named});
+                    , .{edge.event.named});
+
+                    for (edge.cases) |case| if (case.target) |target| {
+                        try writer.print(
+                            \\                region.* = .{s};
+                            \\                return true;
+                            \\
+                        , .{target});
+                    };
 
                     try writer.print(
                         \\            }},
                         \\
                     , .{});
-                },
-                .any => {},
-            }
+                }
+
+                try writer.print(
+                    \\            else => return false,
+                    \\        }},
+                    \\
+                , .{});
+            },
+            .any => {},
         }
-        try writer.print(
-            \\        }}
-            \\    }}
-            \\}}
-            \\
-        , .{});
     }
+    try writer.print(
+        \\        else => return false,
+        \\    }};
+        \\    return false;
+        \\}}
+        \\
+    , .{});
     try writer.flush();
 
     std.debug.print("Generate took {f}\n", .{start.untilNow(init.io, .awake)});
