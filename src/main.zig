@@ -9,13 +9,14 @@ fn generate(init: Init) !void {
         \\  events { red, yellow, green, speed },
         \\  states { pausing, accelerating },
         \\  actions {
-        \\    hello [[std.debug.print("{s}, World\n", .{"Hello"});]],
+        \\    hello,
         \\    goodbye [[std.debug.print("{s}, World\n", .{"Goodbye"});]],
         \\  }
         \\  transitions {
         \\    *(pausing, green) call (hello) goto accelerating,
         \\
         \\     (accelerating, red) call (goodbye) goto pausing,
+        \\     (accelerating, green) call (hello) goto pausing,
         \\  },
         \\}
     );

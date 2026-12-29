@@ -139,12 +139,14 @@ const Analyzer = struct {
                     break :edge edge;
                 },
             };
-            var calls: std.ArrayList([]const u8) = .empty;
+            var calls: std.ArrayList(Ir.Call) = .empty;
             for (t.actions) |iden| {
                 for (self.states[self.root].body.full.actions) |action| {
                     if (std.mem.eql(u8, iden, action.name)) switch (action.body) {
-                        .bare => {},
-                        .bind => |bind| try calls.append(gpa, std.mem.trim(u8, bind, " \n\t")),
+                        .bare => try calls.append(gpa, .{ .bare = action.name }),
+                        .bind => |bind| try calls.append(gpa, .{
+                            .bind = std.mem.trim(u8, bind, " \n\t"),
+                        }),
                         .language => {},
                     };
                 }
@@ -217,10 +219,13 @@ const Edge = struct {
     event: union(enum) { any, named: []const u8 },
     cases: []const Case,
 };
-
+const Call = union(enum) {
+    bare: []const u8,
+    bind: []const u8,
+};
 const Case = struct {
     guard: void,
-    calls: []const []const u8,
+    calls: []const Call,
     target: ?[]const u8,
 };
 
