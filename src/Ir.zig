@@ -1,3 +1,4 @@
+name: []const u8,
 regions: []const []const u8,
 states: []const []const u8,
 events: []const []const u8,
@@ -64,6 +65,7 @@ const Analyzer = struct {
         }
 
         return .{
+            .name = self.states[self.root].name,
             .regions = try self.out.regions.toOwnedSlice(gpa),
             .states = try self.out.states.toOwnedSlice(gpa),
             .events = try self.out.events.toOwnedSlice(gpa),
@@ -205,7 +207,7 @@ const Analyzer = struct {
     };
 };
 
-const Node = struct {
+pub const Node = struct {
     state: union(enum) { any, named: []const u8 },
     edges: []const Edge,
     exhausted: bool,
