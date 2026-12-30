@@ -294,9 +294,9 @@ test "Single character tokens" {
         .{ .type = .unexpected, .pos = 7, .len = 1, .cursor = .{ .line = 0, .col = 7 } },
         .{ .type = .comma, .pos = 9, .len = 1, .cursor = .{ .line = 1, .col = 0 } },
         .{ .type = .eof, .pos = 10, .len = 0, .cursor = .{ .line = 1, .col = 1 } },
-    }, scanner.tokens.items);
-    try t.expectEqualStrings(",", scanner.tokens.items[8].lexeme(scanner.content.items));
-    try t.expectEqualStrings("", scanner.tokens.items[9].lexeme(scanner.content.items));
+    }, scanner.tokens);
+    try t.expectEqualStrings(",", scanner.tokens[8].lexeme(scanner.content));
+    try t.expectEqualStrings("", scanner.tokens[9].lexeme(scanner.content));
 }
 test "Multi character tokens" {
     const gpa = t.allocator;
@@ -319,11 +319,11 @@ test "Multi character tokens" {
         .{ .type = .identifier, .pos = 29, .len = 4, .cursor = .{ .line = 2, .col = 3 } },
         .{ .type = .from, .pos = 34, .len = 4, .cursor = .{ .line = 2, .col = 8 } },
         .{ .type = .eof, .pos = 38, .len = 0, .cursor = .{ .line = 2, .col = 12 } },
-    }, scanner.tokens.items);
-    try t.expectEqualStrings("goto", scanner.tokens.items[0].lexeme(scanner.content.items));
-    try t.expectEqualStrings("when", scanner.tokens.items[4].lexeme(scanner.content.items));
-    try t.expectEqualStrings("self", scanner.tokens.items[6].lexeme(scanner.content.items));
-    try t.expectEqualStrings("from", scanner.tokens.items[7].lexeme(scanner.content.items));
+    }, scanner.tokens);
+    try t.expectEqualStrings("goto", scanner.tokens[0].lexeme(scanner.content));
+    try t.expectEqualStrings("when", scanner.tokens[4].lexeme(scanner.content));
+    try t.expectEqualStrings("self", scanner.tokens[6].lexeme(scanner.content));
+    try t.expectEqualStrings("from", scanner.tokens[7].lexeme(scanner.content));
 }
 test "Single identifier" {
     const gpa = t.allocator;
@@ -338,9 +338,9 @@ test "Single identifier" {
         .{ .type = .identifier, .pos = 0, .len = 6, .cursor = .{ .line = 0, .col = 0 } },
         .{ .type = .colon, .pos = 6, .len = 1, .cursor = .{ .line = 0, .col = 6 } },
         .{ .type = .eof, .pos = 7, .len = 0, .cursor = .{ .line = 0, .col = 7 } },
-    }, scanner.tokens.items);
-    try t.expectEqualStrings("simple", scanner.tokens.items[0].lexeme(scanner.content.items));
-    try t.expectEqualStrings(":", scanner.tokens.items[1].lexeme(scanner.content.items));
+    }, scanner.tokens);
+    try t.expectEqualStrings("simple", scanner.tokens[0].lexeme(scanner.content));
+    try t.expectEqualStrings(":", scanner.tokens[1].lexeme(scanner.content));
 }
 test "Partial real" {
     const gpa = t.allocator;
@@ -363,7 +363,7 @@ test "Partial real" {
         .{ .type = .brace_close, .pos = 21, .len = 1, .cursor = .{ .line = 1, .col = 11 } },
         .{ .type = .brace_close, .pos = 23, .len = 1, .cursor = .{ .line = 2, .col = 0 } },
         .{ .type = .eof, .pos = 24, .len = 0, .cursor = .{ .line = 2, .col = 1 } },
-    }, scanner.tokens.items);
+    }, scanner.tokens);
 }
 test "Lua string" {
     const gpa = t.allocator;
@@ -398,7 +398,7 @@ test "Lua string" {
         .{ .type = .string_open, .pos = 54, .len = 2, .cursor = .{ .line = 5, .col = 0 } },
         .{ .type = .string_content, .pos = 56, .len = 0, .cursor = .{ .line = 5, .col = 2 } },
         .{ .type = .eof, .pos = 56, .len = 0, .cursor = .{ .line = 5, .col = 2 } },
-    }, scanner.tokens.items);
+    }, scanner.tokens);
 }
 test "underscore" {
     const gpa = t.allocator;
@@ -415,7 +415,7 @@ test "underscore" {
         .{ .type = .identifier, .pos = 5, .len = 2, .cursor = .{ .line = 0, .col = 5 } },
         .{ .type = .identifier, .pos = 8, .len = 3, .cursor = .{ .line = 0, .col = 8 } },
         .{ .type = .eof, .pos = 11, .len = 0, .cursor = .{ .line = 0, .col = 11 } },
-    }, scanner.tokens.items);
+    }, scanner.tokens);
 }
 test "unexpected" {
     const gpa = t.allocator;
@@ -429,7 +429,7 @@ test "unexpected" {
     try t.expectEqualDeep(&[_]Token{
         .{ .type = .unexpected, .pos = 0, .len = 1, .cursor = .{ .line = 0, .col = 0 } },
         .{ .type = .eof, .pos = 1, .len = 0, .cursor = .{ .line = 0, .col = 1 } },
-    }, scanner.tokens.items);
+    }, scanner.tokens);
 }
 
 const std = @import("std");

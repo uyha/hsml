@@ -13,4 +13,6 @@ test {
     _ = Scanner;
     _ = Token;
     _ = Tree;
+
+    _ = @import("str.zig");
 }

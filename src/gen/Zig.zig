@@ -1,54 +1,58 @@
-pub fn generate(ir: Ir, writer: *Writer) Writer.Error!void {
-    try openMachine(writer, ir.name);
-    try printRegions(writer, ir.regions);
-    try printState(writer, ir.states);
-    try printEvent(writer, ir.events);
-    try printProcess(writer, ir.name, ir.nodes);
+ir: Ir,
 
-    try closeMachine(writer);
+const Zig = @This();
+
+pub fn generate(ir: Ir, writer: *Writer) Writer.Error!void {
+    const zig: Zig = .{ .ir = ir };
+
+    try zig.openMachine(writer);
+
+    try zig.printRegions(writer);
+    try zig.printState(writer);
+    try zig.printEvent(writer);
+    try zig.printProcess(writer);
+
+    try zig.closeMachine(writer);
+
     try writer.print(
         \\
         \\fn hello() void {{
-        \\    std.debug.print("{{s}}, World", .{{"Hello"}});
+        \\    std.debug.print("{{s}}, World\n", .{{"Hello"}});
         \\}}
         \\
         \\const std = @import("std");
     , .{});
+
     try writer.flush();
 }
 
-fn openMachine(writer: *Writer, name: []const u8) Writer.Error!void {
+fn openMachine(self: Zig, writer: *Writer) Writer.Error!void {
     try writer.print(
         \\pub const {f} = struct {{
         \\
-    , .{str.snakeToCamel(name)});
+    , .{str.snakeToCamel(self.ir.name)});
 }
-fn closeMachine(writer: *Writer) Writer.Error!void {
+fn closeMachine(_: Zig, writer: *Writer) Writer.Error!void {
     try writer.print(
         \\}};
         \\
     , .{});
 }
-fn printRegions(writer: *Writer, regions: []const []const u8) Writer.Error!void {
-    try writer.print("    regions: [{}]State = .{{\n", .{regions.len});
-    for (regions) |region| {
-        try writer.print(
-            \\        .{s},
-            \\
-        , .{region});
+fn printRegions(self: Zig, writer: *Writer) Writer.Error!void {
+    try writer.print(str.spaceIndent(4, "regions: [{}]State = .{{\n"), .{
+        self.ir.regions.len,
+    });
+    for (self.ir.regions) |region| {
+        try writer.print(str.spaceIndent(8, ".{s},\n"), .{region});
     }
-    try writer.print(
-        \\    }},
-        \\
-        \\
-    , .{});
+    try writer.print(str.spaceIndent(4, "}},\n\n"), .{});
 }
-fn printState(writer: *Writer, states: []const []const u8) Writer.Error!void {
+fn printState(self: Zig, writer: *Writer) Writer.Error!void {
     try writer.print(
         \\    pub const State = enum {{
         \\
     , .{});
-    for (states) |state| {
+    for (self.ir.states) |state| {
         try writer.print(
             \\        {s},
             \\
@@ -60,9 +64,9 @@ fn printState(writer: *Writer, states: []const []const u8) Writer.Error!void {
         \\
     , .{});
 }
-fn printEvent(writer: *Writer, events: []const []const u8) Writer.Error!void {
+fn printEvent(self: Zig, writer: *Writer) Writer.Error!void {
     try writer.print("    pub const Event = enum {{\n", .{});
-    for (events) |event| {
+    for (self.ir.events) |event| {
         try writer.print("        {s},\n", .{event});
     }
     try writer.print(
@@ -71,64 +75,65 @@ fn printEvent(writer: *Writer, events: []const []const u8) Writer.Error!void {
         \\
     , .{});
 }
-fn printProcess(
-    writer: *Writer,
-    name: []const u8,
-    nodes: []const Ir.Node,
-) Writer.Error!void {
-    try writer.print(
-        \\    pub fn process(self: *{[name]f}, event: Event) void {{
-        \\        _ = self.processReport(event);
-        \\    }}
-        \\    pub fn processReport(self: *{[name]f}, event: Event) bool {{
-        \\        inline for (&self.regions) |*region| switch (region.*) {{
+fn printProcess(self: Zig, writer: *Writer) Writer.Error!void {
+    try writer.print(str.spaceIndent(4,
+        \\pub fn process(self: *{[name]f}, event: Event) void {{
+        \\    _ = self.processRegions(event);
+        \\}}
+        \\pub fn processReduced(self: *{[name]f}, event: Event) bool {{
+        \\    return @reduce(.Or, self.processRegions(event));
+        \\}}
+        \\pub fn processRegions(self: *{[name]f}, event: Event) @Vector({[regions]}, bool) {{
+        \\    var result: @Vector({[regions]}, bool) = @splat(false);
+        \\    region: inline for (&self.regions, 0..) |*region, i| switch (region.*) {{
         \\
-    , .{ .name = str.snakeToCamel(name) });
-    for (nodes) |node| {
+    ), .{
+        .name = str.snakeToCamel(self.ir.name),
+        .regions = self.ir.regions.len,
+    });
+    for (self.ir.nodes) |node| {
         switch (node.state) {
             .named => |named| {
-                try writer.print(
-                    \\            .{s} => switch (event) {{
+                try writer.print(str.spaceIndent(12,
+                    \\.{s} => switch (event) {{
                     \\
-                , .{named});
+                ), .{named});
 
                 for (node.edges) |edge| {
-                    try writer.print(
-                        \\                .{s} => {{
+                    try writer.print(str.spaceIndent(16,
+                        \\.{s} => {{
                         \\
-                    , .{edge.event.named});
+                    ), .{edge.event.named});
 
                     for (edge.cases) |case| {
                         for (case.calls) |call| switch (call) {
-                            .bare => |bare| try writer.print(
-                                \\                    {s}();
+                            .bare => |bare| try writer.print(str.spaceIndent(20,
+                                \\{s}();
                                 \\
-                            , .{bare}),
-                            .bind => |bind| try writer.print(
-                                \\                    {s}
+                            ), .{bare}),
+                            .bind => |bind| try writer.print(str.spaceIndent(20,
+                                \\{s}
                                 \\
-                            , .{bind}),
+                            ), .{bind}),
                         };
                         if (case.target) |target| {
-                            try writer.print(
-                                \\                    region.* = .{s};
-                                \\                    return true;
+                            try writer.print(str.spaceIndent(20,
+                                \\region.* = .{s};
+                                \\result[i] = true;
+                                \\break :region;
                                 \\
-                            , .{target});
+                            ), .{target});
                         }
                     }
 
-                    try writer.print(
-                        \\                }},
-                        \\
-                    , .{});
+                    try writer.print(str.spaceIndent(16, "}},\n"), .{});
                 }
 
                 if (!node.exhausted) {
-                    try writer.print(
-                        \\                else => return false,
+                    try writer.print(str.spaceIndent(16,
+                        \\else => {{}},
                         \\
-                    , .{});
+                    ), .{});
                 }
                 try writer.print(
                     \\            }},
@@ -138,13 +143,13 @@ fn printProcess(
             .any => {},
         }
     }
-    try writer.print(
-        \\            else => return false,
-        \\        }};
-        \\        return false;
-        \\    }}
+    try writer.print(str.spaceIndent(4,
+        \\        else => {{}},
+        \\    }};
+        \\    return result;
+        \\}}
         \\
-    , .{});
+    ), .{});
 }
 
 const std = @import("std");
