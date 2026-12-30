@@ -84,8 +84,8 @@ const Analyzer = struct {
     }
 
     fn addRegions(self: *Analyzer, gpa: Allocator) Allocator.Error!void {
-        for (self.states[self.root].body.full.transitions) |tran| {
-            if (tran.start) try self.out.regions.append(gpa, tran.from.named);
+        for (self.states[self.root].body.full.regions) |region| {
+            try self.out.regions.append(gpa, region);
         }
     }
     fn addStates(

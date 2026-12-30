@@ -111,6 +111,7 @@ const Walker = struct {
         var events: std.ArrayList(Event) = .empty;
         var actions: std.ArrayList(Action) = .empty;
         var guards: std.ArrayList(Guard) = .empty;
+        var regions: std.ArrayList([]const u8) = .empty;
 
         for (full.items) |item| switch (self.nodes[item]) {
             .events => |many| events = try self.getDecls(gpa, Event, many),
@@ -118,6 +119,7 @@ const Walker = struct {
             .transitions => |many| transitions = try self.getTransitions(gpa, many),
             .actions => |many| actions = try self.getDecls(gpa, Action, many),
             .guards => |many| guards = try self.getDecls(gpa, Guard, many),
+            .regions => |many| regions = try self.getRegions(gpa, many),
             else => |node| unexpected(node),
         };
 
@@ -129,6 +131,7 @@ const Walker = struct {
                 .transitions = try transitions.toOwnedSlice(gpa),
                 .guards = try guards.toOwnedSlice(gpa),
                 .actions = try actions.toOwnedSlice(gpa),
+                .regions = try regions.toOwnedSlice(gpa),
             },
         ));
     }
@@ -141,6 +144,20 @@ const Walker = struct {
 
         for (states.items) |item| switch (self.nodes[item]) {
             .state => try result.append(gpa, try self.getState(gpa, item)),
+            else => |node| unexpected(node),
+        };
+
+        return result;
+    }
+
+    fn getRegions(
+        self: *Walker,
+        gpa: Allocator,
+        regions: Tree.Many,
+    ) Error!std.ArrayList([]const u8) {
+        var result: std.ArrayList([]const u8) = .empty;
+        for (regions.items) |region| switch (self.nodes[region]) {
+            .identifier => try result.append(gpa, try self.getIdentifier(region)),
             else => |node| unexpected(node),
         };
 
@@ -221,14 +238,12 @@ const Walker = struct {
         gpa: Allocator,
         transition: Tree.Transition,
     ) Error!Transition {
-        const start = transition.star != null;
         const from: Tree.Transition.From = try self.at(transition.from, .transition_from);
         const to: ?Tree.Transition.To = try self.maybeAt(transition.to, .transition_to);
         const guards: ?Tree.Many = try self.maybeAt(transition.guard, .transition_guards);
         const actions: ?Tree.Many = try self.maybeAt(transition.action, .transition_actions);
 
         return .{
-            .start = start,
             .from = switch (self.nodes[from.state]) {
                 .identifier => .name(try self.getIdentifier(from.state)),
                 .underscore => .any,
@@ -330,6 +345,7 @@ pub const State = struct {
         guards: []const Guard,
         actions: []const Action,
         transitions: []const Transition,
+        regions: []const []const u8,
     };
     pub const Body = union(enum) {
         bare: void,
@@ -429,7 +445,6 @@ pub const State = struct {
 };
 
 pub const Transition = struct {
-    start: bool,
     from: Transition.State,
     event: Transition.Event,
     guards: []const []const u8,
@@ -442,8 +457,7 @@ pub const Transition = struct {
     }
 
     pub fn format(self: Transition, writer: *std.Io.Writer) std.Io.Writer.Error!void {
-        try writer.print("{s}({s}, {s})", .{
-            if (self.start) "*" else " ",
+        try writer.print("({s}, {s})", .{
             if (self.from == .named) self.from.named else "_",
             if (self.event == .named) self.event.named else "_",
         });

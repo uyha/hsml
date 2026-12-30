@@ -38,6 +38,7 @@ pub const Node = union(enum) {
     events: Many,
     guards: Many,
     actions: Many,
+    regions: Many,
 
     transitions: Many,
     transition: Transition,
@@ -96,7 +97,6 @@ pub const Many = struct {
 };
 
 pub const Transition = struct {
-    star: ?usize,
     from: usize,
     to: ?usize,
     guard: ?usize,
@@ -242,6 +242,7 @@ const Parser = struct {
             .{ .tag = .events, .child = decl },
             .{ .tag = .guards, .child = decl },
             .{ .tag = .actions, .child = decl },
+            .{ .tag = .regions, .child = identifier },
             .{ .tag = .transitions, .child = transition },
         };
         const config: ManyConfig = .{
@@ -328,7 +329,6 @@ const Parser = struct {
 
     fn transition(self: *Parser) Error!?usize {
         return try self.append(.{ .transition = .{
-            .star = try self.token(.star),
             .from = try self.transitionFrom() orelse try self.missing(.paren_open),
             .guard = try self.transitionGuard(),
             .action = try self.transitionAction(),

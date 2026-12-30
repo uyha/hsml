@@ -6,6 +6,7 @@ fn generate(init: Init) !void {
     const arena = init.arena.allocator();
     var reader: std.Io.Reader = .fixed(
         \\simple {
+        \\  regions { pausing, pausing },
         \\  events { red, yellow, green, speed },
         \\  states { pausing, accelerating },
         \\  actions {
@@ -13,10 +14,16 @@ fn generate(init: Init) !void {
         \\    goodbye [[std.debug.print("{s}, World\n", .{"Goodbye"});]],
         \\  }
         \\  transitions {
-        \\    *(pausing, green) call (hello) goto accelerating,
+        \\     (pausing, green) when (has_gas)
+        \\                      call (hello)
+        \\                      goto accelerating,
         \\
         \\     (accelerating, red) call (goodbye) goto pausing,
         \\     (accelerating, green) call (hello) goto pausing,
+        \\
+        \\     (accelerating, yellow) when (has_gas)
+        \\                    call (goodbye)
+        \\                    goto accelerating,
         \\  },
         \\}
     );

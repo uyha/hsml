@@ -2,7 +2,6 @@ const Token = @This();
 
 pub const Type = enum {
     colon,
-    star,
     comma,
 
     brace_open,
@@ -34,7 +33,6 @@ pub const Type = enum {
     pub fn format(self: Type, writer: *std.Io.Writer) std.Io.Writer.Error!void {
         try writer.print("{s}", .{switch (self) {
             .colon => ":",
-            .star => "*",
             .comma => ",",
             .brace_open => "{",
             .brace_close => "}",

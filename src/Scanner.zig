@@ -63,7 +63,6 @@ const State = struct {
         }
         switch (self.content.items[self.current]) {
             ':' => try self.appendToken(.colon),
-            '*' => try self.appendToken(.star),
             '{' => try self.appendToken(.brace_open),
             '}' => try self.appendToken(.brace_close),
             '(' => try self.appendToken(.paren_open),
@@ -277,7 +276,7 @@ test "Single character tokens" {
     const gpa = t.allocator;
 
     var reader: std.Io.Reader = .fixed(
-        \\:*{}(),.
+        \\:{}(),.
         \\,
     );
     var scanner: Scanner = try .scan(gpa, &reader);
@@ -285,18 +284,17 @@ test "Single character tokens" {
 
     try t.expectEqualDeep(&[_]Token{
         .{ .type = .colon, .pos = 0, .len = 1, .cursor = .{ .line = 0, .col = 0 } },
-        .{ .type = .star, .pos = 1, .len = 1, .cursor = .{ .line = 0, .col = 1 } },
-        .{ .type = .brace_open, .pos = 2, .len = 1, .cursor = .{ .line = 0, .col = 2 } },
-        .{ .type = .brace_close, .pos = 3, .len = 1, .cursor = .{ .line = 0, .col = 3 } },
-        .{ .type = .paren_open, .pos = 4, .len = 1, .cursor = .{ .line = 0, .col = 4 } },
-        .{ .type = .paren_close, .pos = 5, .len = 1, .cursor = .{ .line = 0, .col = 5 } },
-        .{ .type = .comma, .pos = 6, .len = 1, .cursor = .{ .line = 0, .col = 6 } },
-        .{ .type = .unexpected, .pos = 7, .len = 1, .cursor = .{ .line = 0, .col = 7 } },
-        .{ .type = .comma, .pos = 9, .len = 1, .cursor = .{ .line = 1, .col = 0 } },
-        .{ .type = .eof, .pos = 10, .len = 0, .cursor = .{ .line = 1, .col = 1 } },
+        .{ .type = .brace_open, .pos = 1, .len = 1, .cursor = .{ .line = 0, .col = 1 } },
+        .{ .type = .brace_close, .pos = 2, .len = 1, .cursor = .{ .line = 0, .col = 2 } },
+        .{ .type = .paren_open, .pos = 3, .len = 1, .cursor = .{ .line = 0, .col = 3 } },
+        .{ .type = .paren_close, .pos = 4, .len = 1, .cursor = .{ .line = 0, .col = 4 } },
+        .{ .type = .comma, .pos = 5, .len = 1, .cursor = .{ .line = 0, .col = 5 } },
+        .{ .type = .unexpected, .pos = 6, .len = 1, .cursor = .{ .line = 0, .col = 6 } },
+        .{ .type = .comma, .pos = 8, .len = 1, .cursor = .{ .line = 1, .col = 0 } },
+        .{ .type = .eof, .pos = 9, .len = 0, .cursor = .{ .line = 1, .col = 1 } },
     }, scanner.tokens);
-    try t.expectEqualStrings(",", scanner.tokens[8].lexeme(scanner.content));
-    try t.expectEqualStrings("", scanner.tokens[9].lexeme(scanner.content));
+    try t.expectEqualStrings(",", scanner.tokens[7].lexeme(scanner.content));
+    try t.expectEqualStrings("", scanner.tokens[8].lexeme(scanner.content));
 }
 test "Multi character tokens" {
     const gpa = t.allocator;
