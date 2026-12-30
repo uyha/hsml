@@ -85,7 +85,7 @@ fn printProcess(self: Zig, writer: *Writer) Writer.Error!void {
         \\}}
         \\pub fn processRegions(self: *{[name]f}, event: Event) @Vector({[regions]}, bool) {{
         \\    var result: @Vector({[regions]}, bool) = @splat(false);
-        \\    region: inline for (&self.regions, 0..) |*region, i| switch (region.*) {{
+        \\    inline for (&self.regions, 0..) |*region, i| region: switch (region.*) {{
         \\
     ), .{
         .name = str.snakeToCamel(self.ir.name),
