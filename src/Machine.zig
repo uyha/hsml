@@ -108,9 +108,9 @@ const Walker = struct {
     fn getStateFull(self: *Walker, gpa: Allocator, full: Tree.Many) Error!usize {
         var states: std.ArrayList(usize) = .empty;
         var transitions: std.ArrayList(Transition) = .empty;
-        var events: std.ArrayList(Event) = .empty;
-        var actions: std.ArrayList(Action) = .empty;
-        var guards: std.ArrayList(Guard) = .empty;
+        var events: std.array_hash_map.String(Event) = .empty;
+        var actions: std.array_hash_map.String(Action) = .empty;
+        var guards: std.array_hash_map.String(Guard) = .empty;
         var regions: std.ArrayList([]const u8) = .empty;
 
         for (full.items) |item| switch (self.nodes[item]) {
@@ -127,10 +127,10 @@ const Walker = struct {
             try self.getIdentifier(full.name),
             .{
                 .states = try states.toOwnedSlice(gpa),
-                .events = try events.toOwnedSlice(gpa),
+                .events = events,
                 .transitions = try transitions.toOwnedSlice(gpa),
-                .guards = try guards.toOwnedSlice(gpa),
-                .actions = try actions.toOwnedSlice(gpa),
+                .guards = guards,
+                .actions = actions,
                 .regions = try regions.toOwnedSlice(gpa),
             },
         ));
@@ -169,43 +169,59 @@ const Walker = struct {
         gpa: Allocator,
         T: type,
         events: Tree.Many,
-    ) Error!std.ArrayList(T) {
-        var result: std.ArrayList(T) = .empty;
+    ) Error!std.array_hash_map.String(T) {
+        var result: std.array_hash_map.String(T) = .empty;
 
         for (events.items) |event| switch (self.nodes[event]) {
-            .decl => |decl| try result.append(gpa, try self.getDecl(gpa, T, decl)),
+            .decl => |decl| {
+                const identity, const definition = try self.getDef(gpa, T, decl);
+                try result.putNoClobber(gpa, identity, definition);
+            },
             else => |node| unexpected(node),
         };
 
         return result;
     }
-    fn getDecl(self: *const Walker, gpa: Allocator, T: type, decl: Tree.Decl) Error!T {
+    fn getDef(
+        self: *const Walker,
+        gpa: Allocator,
+        T: type,
+        decl: Tree.Decl,
+    ) Error!@Tuple(&.{ []const u8, T }) {
         return switch (decl) {
-            .bare => |bare| self.getDeclBare(T, bare),
-            .bind => |bind| self.getDeclBind(T, bind),
-            .block => |lang| self.getDeclBlock(gpa, T, lang),
+            .bare => |bare| self.getDefBare(T, bare),
+            .bind => |bind| self.getDefBind(T, bind),
+            .block => |lang| self.getDefBlock(gpa, T, lang),
         };
     }
-    fn getDeclBare(self: *const Walker, T: type, index: usize) Error!T {
-        return .{ .name = try self.getIdentifier(index), .body = .bare };
+    fn getDefBare(
+        self: *const Walker,
+        T: type,
+        index: usize,
+    ) Error!@Tuple(&.{ []const u8, T }) {
+        return .{ try self.getIdentifier(index), .bare };
     }
-    fn getDeclBind(self: *const Walker, T: type, index: usize) Error!T {
+    fn getDefBind(
+        self: *const Walker,
+        T: type,
+        index: usize,
+    ) Error!@Tuple(&.{ []const u8, T }) {
         const bind: Tree.Bind = try self.at(index, .bind);
-        return .bind(
+        return .{
             try self.getIdentifier(bind.name),
-            try self.getString(bind.string),
-        );
+            .{ .bind = try self.getString(bind.string) },
+        };
     }
-    fn getDeclBlock(
+    fn getDefBlock(
         self: *const Walker,
         gpa: Allocator,
         T: type,
         lang: Tree.Many,
-    ) Error!T {
-        var language: Event.Language = .empty;
+    ) Error!@Tuple(&.{ []const u8, T }) {
+        var block: Block = .empty;
 
         for (lang.items) |item| switch (self.nodes[item]) {
-            .bind => |bind| try language.put(
+            .bind => |bind| try block.putNoClobber(
                 gpa,
                 try self.getIdentifier(bind.name),
                 try self.getString(bind.string),
@@ -213,7 +229,10 @@ const Walker = struct {
             else => |node| unexpected(node),
         };
 
-        return .language(try self.getIdentifier(lang.name), language);
+        return .{
+            try self.getIdentifier(lang.name),
+            .{ .block = block },
+        };
     }
 
     fn getTransitions(
@@ -291,36 +310,28 @@ const Walker = struct {
     }
 };
 
-fn Declaration(tag: anytype) type {
-    return struct {
-        name: []const u8,
-        body: Body,
+fn Definition(tag: anytype) type {
+    return union(enum) {
+        bare,
+        bind: []const u8,
+        block: Block,
 
         comptime {
             _ = tag;
         }
 
         pub const Self = @This();
-        pub const Body = union(enum) { bare, bind: []const u8, language: Language };
-        pub const Language = std.StringArrayHashMapUnmanaged([]const u8);
-
-        pub fn bind(name: []const u8, body: []const u8) Self {
-            return .{ .name = name, .body = .{ .bind = body } };
-        }
-        pub fn language(name: []const u8, body: Language) Self {
-            return .{ .name = name, .body = .{ .language = body } };
-        }
+        pub const Body = union(enum) {};
 
         pub fn format(self: *const Self, writer: *std.Io.Writer) std.Io.Writer.Error!void {
-            switch (self.body) {
-                .bare => try writer.print("{s}", .{self.name}),
-                .bind => |value| try writer.print("{s} [[{s}]]", .{ self.name, value }),
-                .language => |value| {
+            switch (self) {
+                .bare => {},
+                .bind => |value| try writer.print("[[{s}]]", .{value}),
+                .block => |value| {
                     var iter = value.iterator();
 
-                    try writer.print("{s}:", .{self.name});
                     while (iter.next()) |item| {
-                        try writer.print("\n    {s} [[{s}]]", .{
+                        try writer.print("{s} [[{s}]]", .{
                             item.key_ptr.*,
                             item.value_ptr.*,
                         });
@@ -331,9 +342,10 @@ fn Declaration(tag: anytype) type {
     };
 }
 
-pub const Action = Declaration("action");
-pub const Guard = Declaration("guard");
-pub const Event = Declaration("event");
+pub const Block = std.array_hash_map.String([]const u8);
+pub const Action = Definition("action");
+pub const Guard = Definition("guard");
+pub const Event = Definition("event");
 
 pub const State = struct {
     name: []const u8,
@@ -341,9 +353,9 @@ pub const State = struct {
 
     pub const Full = struct {
         states: []const usize,
-        events: []const Event,
-        guards: []const Guard,
-        actions: []const Action,
+        events: std.array_hash_map.String(Event),
+        guards: std.array_hash_map.String(Guard),
+        actions: std.array_hash_map.String(Action),
         transitions: []const Transition,
         regions: []const []const u8,
     };

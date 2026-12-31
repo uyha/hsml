@@ -27,6 +27,10 @@ pub fn deinit(self: Ir, gpa: Allocator) void {
     for (self.nodes) |*node| {
         for (node.edges) |*edge| {
             for (edge.cases) |*case| {
+                for (case.calls) |*call| switch (call.*) {
+                    .block => |*block| block.deinit(gpa),
+                    else => {},
+                };
                 gpa.free(case.calls);
             }
             gpa.free(edge.cases);
@@ -103,8 +107,8 @@ const Analyzer = struct {
     }
 
     fn addEvents(self: *Analyzer, gpa: Allocator) Allocator.Error!void {
-        for (self.states[self.root].body.full.events) |event| {
-            try self.out.events.append(gpa, event.name);
+        for (self.states[self.root].body.full.events.keys()) |event| {
+            try self.out.events.append(gpa, event);
         }
     }
 
@@ -141,14 +145,28 @@ const Analyzer = struct {
             };
             var calls: std.ArrayList(Ir.Call) = .empty;
             for (t.actions) |iden| {
-                for (self.states[self.root].body.full.actions) |action| {
-                    if (std.mem.eql(u8, iden, action.name)) switch (action.body) {
-                        .bare => try calls.append(gpa, .{ .bare = action.name }),
+                if (self.states[self.root].body.full.actions.get(iden)) |def| {
+                    switch (def) {
+                        .bare => try calls.append(gpa, .{ .bare = iden }),
                         .bind => |bind| try calls.append(gpa, .{
                             .bind = std.mem.trim(u8, bind, " \n\t"),
                         }),
-                        .language => {},
-                    };
+                        .block => |block| {
+                            const ptr = try calls.addOne(gpa);
+                            ptr.* = .{ .block = .empty };
+                            var iter = block.iterator();
+
+                            while (iter.next()) |entry| {
+                                try ptr.block.putNoClobber(
+                                    gpa,
+                                    entry.key_ptr.*,
+                                    entry.value_ptr.*,
+                                );
+                            }
+                        },
+                    }
+                } else {
+                    std.log.err("Could not find <{s}> action", .{iden});
                 }
             }
             try edge.cases.append(gpa, .{
@@ -222,10 +240,11 @@ const Edge = struct {
 const Call = union(enum) {
     bare: []const u8,
     bind: []const u8,
+    block: std.array_hash_map.String([]const u8),
 };
 const Case = struct {
     guard: void,
-    calls: []const Call,
+    calls: []Call,
     target: ?[]const u8,
 };
 

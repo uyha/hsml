@@ -115,6 +115,15 @@ fn printProcess(self: Zig, writer: *Writer) Writer.Error!void {
                                 \\{s}
                                 \\
                             ), .{bind}),
+                            .block => |block| if (block.get("zig")) |content| {
+                                try writer.print(
+                                    str.spaceIndent(20,
+                                        \\{s}
+                                        \\
+                                    ),
+                                    .{content},
+                                );
+                            },
                         };
                         if (case.target) |target| {
                             try writer.print(str.spaceIndent(20,

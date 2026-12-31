@@ -11,19 +11,23 @@ fn generate(init: Init) !void {
         \\  states { pausing, accelerating },
         \\  actions {
         \\    hello,
-        \\    goodbye [[std.debug.print("{s}, World\n", .{"Goodbye"});]],
+        \\    goodbye {
+        \\      zig [[std.debug.print("{s}, World\n", .{"Goodbye"});]],
+        \\    }
         \\  }
         \\  transitions {
         \\     (pausing, green) when (has_gas)
         \\                      call (hello)
         \\                      goto accelerating,
         \\
-        \\     (accelerating, red) call (goodbye) goto pausing,
-        \\     (accelerating, green) call (hello) goto pausing,
+        \\     (accelerating, red) call (goodbye)
+        \\                         goto pausing,
+        \\     (accelerating, green) call (hello)
+        \\                           goto pausing,
         \\
         \\     (accelerating, yellow) when (has_gas)
-        \\                    call (goodbye)
-        \\                    goto accelerating,
+        \\                            call (goodbye)
+        \\                            goto accelerating,
         \\  },
         \\}
     );
